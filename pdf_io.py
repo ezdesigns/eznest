@@ -31,6 +31,18 @@ from pdf_streaming import operations, OperationOutput, print_pdf_context, Mapped
 MAX_PAGE_OPERATIONS = 10_000_000
 MAX_CLIP_SEGMENTS = 20_000
 MAX_CLIP_FACES = 2_000
+MAX_REVIEW_OUTLINES = 5_000
+
+
+class ReviewCandidates(list):
+    """Bound temporary decoration candidates until named cuts can filter them."""
+    overflowed = False
+
+    def extend(self, values):
+        room = max(0, MAX_REVIEW_OUTLINES - len(self))
+        if len(values) > room:
+            self.overflowed = True
+        super().extend(values[:room])
 
 
 def validate_layer_usage(group):
@@ -266,12 +278,13 @@ def guide_review(raw, mapping, cut_spot, pages):
 
 
 def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, unnamed_operation=None, image_bounds=None,
-                 allow_mixed_artwork=False, approved_outline_ids=None, preparation=None):
+                 allow_mixed_artwork=False, approved_outline_ids=None, preparation=None, candidate_filter=None):
     """Extract all mapped operations; flatten static layer visibility in print art."""
     from shapely.geometry import LineString
     from cut_mapping import classify
     paths_found=[]; budget=[0]; removed=[0]; mask_bounds={}
     source_colors={}; source_keys={}
+    candidate_serial = [len(candidates) if candidates is not None else 0]
 
     def process_stroke_style(state):
         space=state['strokeSpace']
@@ -431,11 +444,11 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                         geom=Polygon(pts);line=LineString(pts+[pts[0]])
                         if not geom.is_valid or geom.area*MM*MM<.01: break
                         if any(not c.buffer(.001).covers(line) for c in state['clips']): break
-                        proposed.append({'id':f'p{page_index+1}-outline{len(candidates)+len(proposed)+1}',
+                        proposed.append({'id':f'p{page_index+1}-outline{candidate_serial[0]+len(proposed)+1}',
                                          'page':page_index,'pdfPoints':pts,'strokeStyle':process_stroke_style(state)})
                     if len(proposed)==len(paths):
-                        candidates.extend(proposed)
-                        if len(candidates)>5000: raise ValueError('Review no more than 5000 unnamed cut outlines per file.')
+                        candidate_serial[0] += len(proposed)
+                        candidates.extend([p for p in proposed if candidate_filter(p)] if candidate_filter else proposed)
                         if unnamed_operation in ('kiss','thru') and (approved_outline_ids is None or all(p['id'] in approved_outline_ids for p in proposed)):
                             stroke_type=unnamed_operation;from_unlabeled=True
                 if 'regmark' in (stroke_type,fill_type):
@@ -672,7 +685,7 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
         if str(default.get('/BaseState','/ON'))!='/ON' or default.get('/OFF') or default.get('/AS'):raise ValueError('Export a print-only PDF with all layers visible. Hidden or conditional visibility is unsupported.')
         for group in properties.get('/OCGs',[]):
             validate_layer_usage(group.get_object())
-    writer=PdfWriter();pieces=[];registration_removed=0;path_count=0;page_paths=[];candidates=[];image_bounds=[]
+    writer=PdfWriter();pieces=[];registration_removed=0;path_count=0;page_paths=[];candidates=ReviewCandidates();image_bounds=[]
     blank_pages = set()
     rotated_pages = {}
     known_cuts = False
@@ -711,6 +724,33 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
         paths, removed, blank = extract_page(page, writer, cut_spot, i, extraction_mapping, candidates,
                                              operation if _approved_outline_ids is not None else None, image_bounds,
                                              allow_mixed_artwork=prepare,approved_outline_ids=_approved_outline_ids,preparation=preparation)
+        if candidates.overflowed:
+            mapped=[p for p in paths if not p.get('fromUnlabeled')]
+            if not mapped:
+                raise ValueError('More than 5000 closed artwork outlines have no recognized cut name. '
+                                 'Name the actual cut layer or spot color so printed detail is not treated as cuts.')
+            # The first pass may encounter thousands of decorative strokes
+            # before the named cuts. Re-scan only on overflow, with those cuts
+            # now known; never truncate the set that an operator must review.
+            styles={p['strokeStyle'] for p in mapped if p.get('strokeStyle') and p.get('boundary')}
+            boundaries=[nesting_boundary(p) for p in mapped if p.get('boundary')]
+            del candidates[first_candidate:]
+            candidates.overflowed=False
+            if prepare and styles:
+                def eligible(candidate):
+                    return candidate.get('strokeStyle') in styles and not any(
+                        Polygon(candidate['pdfPoints']).intersects(b) for b in boundaries)
+                scratch=PdfWriter()
+                retry=scratch.add_page(original,excluded_keys=['/PieceInfo','/Thumb'])
+                if i in rotated_pages:
+                    content=retry.get_contents()
+                    if content is not None:retry[NameObject('/Contents')]=content
+                    retry.transfer_rotation_to_content()
+                extract_page(retry,scratch,cut_spot,i,extraction_mapping,candidates,
+                             allow_mixed_artwork=prepare,candidate_filter=eligible)
+            if candidates.overflowed:
+                raise ValueError('More than 5000 separate unnamed outlines still need cut review. '
+                                 'Name the actual cut layer or spot color before nesting.')
         if any(not path.get('fromUnlabeled') for path in paths):
             known_cuts = True
             # Only offer separate outlines with the same process stroke style as
