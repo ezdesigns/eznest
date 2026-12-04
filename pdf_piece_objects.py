@@ -121,7 +121,6 @@ def select_objects(analyzed, envelope):
     """Select whole paint objects only; never slice a crossing object."""
     if analyzed is None:
         return None
-    from pdf_export_forms import remove_empty_groups
     operations, spans, shapes = analyzed
     rejected = set()
     for ident, shape in shapes.items():

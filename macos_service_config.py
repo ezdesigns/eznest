@@ -4,7 +4,6 @@ This module does not install accounts, write system files, start launchd jobs,
 provision credentials, or sign anything. Privileged transactions must validate
 these inputs before touching the fixed installation paths.
 """
-import os
 from pathlib import Path
 import plistlib
 import re

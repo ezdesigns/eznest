@@ -5,7 +5,6 @@ the hot-folder path live in the data directory and are copied back after the
 installer runs. The data directory itself is never replaced.
 """
 import hashlib
-import hmac
 import json
 import os
 import shutil
@@ -226,15 +225,6 @@ def replace_app_files(install_root, payload):
     for entry in Path(payload).iterdir():
         if entry.name.casefold() not in ('data', 'updates', '__macosx'):
             _copy_entry(entry, Path(install_root) / entry.name)
-
-
-def apply_files(install_root, payload, backup):
-    snapshot_app(install_root, backup)
-    try:
-        replace_app_files(install_root, payload)
-    except Exception:
-        rollback_files(install_root, backup)
-        raise
 
 
 def rollback_files(install_root, backup):

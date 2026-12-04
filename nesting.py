@@ -1,15 +1,16 @@
 """Required jobs first, followed by optional complete sticker sets in spare space."""
 import copy
 import json
-import math
 import sys
 import time
+from bisect import bisect_right
 from pathlib import Path
-from shapely.geometry import Polygon
+import shapely
 from shapely.affinity import rotate, translate
-from shapely.ops import unary_union
-from shapely.prepared import prep
-from engine import part_polygon, PIECE_CAP, ORDER_PIECE_CAP, solve, validate_job, validate_result, number
+from engine import (
+    part_polygon, PIECE_CAP, ORDER_PIECE_CAP, solve, validate_job, validate_result, number,
+    _inscribed_boxes, _merge_intervals,
+)
 from production import validate_identity
 
 
@@ -80,18 +81,44 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
     placed = list(result.get('placements', []))
     counts = [0] * len(fills)
     failed = set()
+    pad = gap + guard * 2
+    _lib_intersects = shapely.lib.intersects
+
+    def _rel_inscribed(poly, x0, y0):
+        boxes = _inscribed_boxes(poly)
+        if boxes:
+            return tuple((ix0 - x0, iy0 - y0, ix1 - x0, iy1 - y0) for ix0, iy0, ix1, iy1 in boxes)
+        rp = poly.representative_point()
+        return ((rp.x - x0, rp.y - y0, rp.x - x0, rp.y - y0),)
+
+    def _make_buf(poly):
+        buf = poly.buffer(pad, join_style=2)
+        shapely.prepare(buf)
+        bx0, by0, bx1, by1 = buf.bounds
+        inner = _inscribed_boxes(buf)
+        return (buf, bx0, by0, bx1, by1, poly.bounds, inner)
+
     orientations = {}
+    ordered_parts = []
     for fill in fills:
         for part in fill['parts']:
-            orientations[part['id']] = [(angle, rotate(part_polygon(part), angle, origin=(0, 0))) for angle in angles]
+            base_poly = part_polygon(part)
+            entries = []
+            for angle in angles:
+                poly = rotate(base_poly, angle, origin=(0, 0))
+                x0, y0, x1, y1 = poly.bounds
+                p_in = _rel_inscribed(poly, x0, y0)
+                coords = shapely.get_coordinates(poly)
+                simple = len(poly.interiors) == 0
+                entries.append((angle, poly, coords, simple, x0, y0, x1 - x0, y1 - y0, p_in))
+            orientations[part['id']] = entries
+        ordered_parts.append(sorted(fill['parts'], key=lambda p: part_polygon(p).area, reverse=True))
 
-    def find(part, occupied):
-        # One prepared union per attempt. An index of the same buffers was
-        # slower for these grid scans, so the exact intersection test stays.
-        forbidden = prep(unary_union([p.buffer(gap + guard * 2, join_style=2) for p in occupied])) if occupied else None
-        for angle, polygon in orientations[part['id']]:
-            x0, y0, x1, y1 = polygon.bounds
-            w, h = x1 - x0, y1 - y0
+    shape_bufs = [_make_buf(p) for p in shapes]
+
+    def find(part, occupied_bufs):
+        sorted_bufs = sorted(occupied_bufs, key=lambda ob: ob[1]) if occupied_bufs else ()
+        for angle, polygon, coords, simple, x0, y0, w, h, p_boxes in orientations[part['id']]:
             if w > right - left + 1e-7 or h > bottom - top + 1e-7:
                 continue
             # Contacts recover close fits; a bounded grid also enters concavities.
@@ -99,19 +126,79 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
             xs = {left, right-w}; ys = {top, bottom-h}
             xs.update(left+i*step for i in range(int((right-left-w)/step)+1))
             ys.update(top+i*step for i in range(int((bottom-top-h)/step)+1))
-            for other in occupied:
-                a,b,c,d = other.bounds
+            for ob in sorted_bufs:
+                a, b, c, d = ob[5]
                 xs.update((c+gap+0.201, a-gap-w-0.201))
                 ys.update((d+gap+0.201, b-gap-h-0.201))
             xs = sorted(x for x in xs if left-1e-8 <= x <= right-w+1e-8)
             ys = sorted(y for y in ys if top-1e-8 <= y <= bottom-h+1e-8)
+            if not xs or not ys:
+                continue
+            if not sorted_bufs:
+                if time.monotonic() >= deadline:
+                    return None
+                x, y = xs[0], ys[0]
+                dx, dy = x - x0, y - y0
+                cand = shapely.polygons(coords + (dx, dy)) if simple else translate(polygon, dx, dy)
+                return cand, {'id':part['id'], 'x':dx, 'y':dy, 'rotation':angle}
+            n_xs = len(xs)
             for y in ys:
-                for x in xs:
+                if time.monotonic() >= deadline:
+                    return None
+                yh = y + h
+                # sorted_bufs is already sorted by bx0, so row_bufs preserves bx0 order!
+                row_bufs = [ob for ob in sorted_bufs if ob[2] <= yh and ob[4] >= y]
+                if not row_bufs:
+                    x = xs[0]
+                    dx, dy = x - x0, y - y0
+                    cand = shapely.polygons(coords + (dx, dy)) if simple else translate(polygon, dx, dy)
+                    return cand, {'id':part['id'], 'x':dx, 'y':dy, 'rotation':angle}
+                blocked = []
+                for ob in row_bufs:
+                    b_boxes = ob[6]
+                    if not b_boxes:
+                        continue
+                    for ibx0, iby0, ibx1, iby1 in b_boxes:
+                        for px0, py0, px1, py1 in p_boxes:
+                            if iby0 <= y + py1 and y + py0 <= iby1:
+                                blocked.append((ibx0 - px1, ibx1 - px0))
+                b_starts, b_ends = _merge_intervals(blocked)
+                n_blk = len(b_starts)
+                bi = 0
+                xi = 0
+                while xi < n_xs:
+                    x = xs[xi]
+                    while bi < n_blk and b_ends[bi] < x:
+                        bi += 1
+                    if bi < n_blk and b_starts[bi] <= x:
+                        xi = bisect_right(xs, b_ends[bi], xi + 1)
+                        continue
+                    xw = x + w
+                    overlapping = None
+                    for ob in row_bufs:
+                        if ob[1] > xw:
+                            break
+                        if ob[3] >= x:
+                            if overlapping is None:
+                                overlapping = [ob[0]]
+                            else:
+                                overlapping.append(ob[0])
+                    if overlapping is None:
+                        dx, dy = x - x0, y - y0
+                        cand = shapely.polygons(coords + (dx, dy)) if simple else translate(polygon, dx, dy)
+                        return cand, {'id':part['id'], 'x':dx, 'y':dy, 'rotation':angle}
                     if time.monotonic() >= deadline:
                         return None
-                    candidate = translate(polygon, x-x0, y-y0)
-                    if forbidden is None or not forbidden.intersects(candidate):
-                        return candidate, {'id':part['id'], 'x':x-x0, 'y':y-y0, 'rotation':angle}
+                    dx, dy = x - x0, y - y0
+                    candidate = shapely.polygons(coords + (dx, dy)) if simple else translate(polygon, dx, dy)
+                    hit = False
+                    for b in overlapping:
+                        if _lib_intersects(b, candidate):
+                            hit = True
+                            break
+                    if not hit:
+                        return candidate, {'id':part['id'], 'x':dx, 'y':dy, 'rotation':angle}
+                    xi += 1
         return None
 
     while len(placed) < copy_limit and time.monotonic() < deadline:
@@ -120,24 +207,23 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
             per_set = sum(p['perSet'] for p in fill['parts'])
             if index in failed or counts[index] >= fill['maxSets'] or len(placed)+per_set > copy_limit:
                 continue
-            trial_shapes, trial_placements = [], []
+            trial_shapes, trial_bufs, trial_placements = [], [], []
             # Place the most restrictive pieces first, retaining whole-set rollback.
-            ordered = sorted(fill['parts'], key=lambda p: part_polygon(p).area, reverse=True)
             complete = True
-            for part in ordered:
+            for part in ordered_parts[index]:
                 for _ in range(part['perSet']):
-                    found = find(part, shapes + trial_shapes)
+                    found = find(part, shape_bufs + trial_bufs)
                     if found is None:
                         complete = False
                         break
                     shape, placement = found
-                    trial_shapes.append(shape); trial_placements.append(placement)
+                    trial_shapes.append(shape); trial_bufs.append(_make_buf(shape)); trial_placements.append(placement)
                 if not complete:
                     break
             if len(trial_placements) != per_set:
                 failed.add(index)
                 continue
-            shapes.extend(trial_shapes); placed.extend(trial_placements)
+            shapes.extend(trial_shapes); shape_bufs.extend(trial_bufs); placed.extend(trial_placements)
             counts[index] += 1; progress = True
         if not progress:
             break

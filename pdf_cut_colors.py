@@ -94,16 +94,21 @@ class CutColors:
                     entries.append((ident,cut,space,values,original_spot))
         # Reserve every original name first. Newly named process cuts must not
         # override a source spot that happens to be encountered later.
-        for ident,cut,space,values,original in entries:
-            if not original: continue
-            name = str(space[1]).removeprefix('/')
-            signature = _signature(space[2:])
-            if name in names and names[name] != signature:
-                raise ValueError('Cut spot "'+name+'" has different color definitions in these files. Use matching spot definitions or nest the files separately; no colors were changed.')
-            names[name] = signature
+        sig_cache = {}
+        computed = []
         for ident,cut,space,values,original in entries:
             name = str(space[1]).removeprefix('/')
-            signature = _signature(space[2:])
+            space_id = id(space)
+            signature = sig_cache.get(space_id)
+            if signature is None:
+                signature = _signature(space[2:])
+                sig_cache[space_id] = signature
+            if original:
+                if name in names and names[name] != signature:
+                    raise ValueError('Cut spot "'+name+'" has different color definitions in these files. Use matching spot definitions or nest the files separately; no colors were changed.')
+                names[name] = signature
+            computed.append((ident,cut,space,values,original,name,signature))
+        for ident,cut,space,values,original,name,signature in computed:
             if not original:
                 base,number=name,2
                 while name in names and names[name] != signature:

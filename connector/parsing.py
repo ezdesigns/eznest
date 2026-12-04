@@ -87,22 +87,6 @@ def classify_material(text):
     return 'custom'
 
 
-def classify_printer(text):
-    folded = (text or '').casefold().replace(' ', '')
-    if 's80600' in folded:
-        return 'epson_s80600'
-    return 'unknown'
-
-
-def classify_status(text):
-    value = (text or '').strip()
-    if value == '1':
-        return 'ok'
-    if value in ('0', '-1'):
-        return 'abnormal'
-    return None
-
-
 def parse_number(value):
     if value is None:
         return None
@@ -138,14 +122,6 @@ def parse_length_mm(value, unit):
     if chosen in ('in', 'inch', 'inches'):
         return number * Decimal('25.4')
     return None
-
-
-def pixels_to_mm(pixels, dpi):
-    width = parse_number(pixels)
-    dots = parse_number(dpi)
-    if width is None or dots is None or dots <= 0:
-        return None
-    return width / dots * Decimal('25.4')
 
 
 def parse_seconds(value):

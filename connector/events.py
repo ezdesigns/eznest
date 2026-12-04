@@ -46,7 +46,6 @@ _INSTANCE = re.compile(r'^[0-9a-f]{32}$')
 _UUID5 = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
 _TIME = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')
 _VERSION = re.compile(r'^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')
-_CLASS = re.compile(r'^[a-z][a-z0-9_]{0,40}$')
 _EMAIL = re.compile(r'[^@\s]+@[^@\s]+')
 _IPV4 = re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b')
 _IDENTITY_KEYS = {
