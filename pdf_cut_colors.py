@@ -25,11 +25,19 @@ def _signature(value, depth=0):
 
 def initial_color(space):
     space = space.get_object()
+    if isinstance(space, list) and not space:
+        raise ValueError('Invalid PDF color space.')
     kind = str(space[0]) if isinstance(space, list) else str(space)
     if kind == '/Separation': return [1.0]
     if kind == '/DeviceRGB': return [0.0] * 3
     if kind == '/DeviceCMYK': return [0.0, 0.0, 0.0, 1.0]
-    if kind == '/ICCBased': return [0.0] * int(space[1].get_object()['/N'])
+    if kind == '/ICCBased':
+        if not isinstance(space, list) or len(space) < 2:
+            raise ValueError('Invalid ICCBased color space.')
+        n = int(space[1].get_object()['/N'])
+        if n not in (1, 3, 4):
+            raise ValueError('Invalid ICCBased component count.')
+        return [0.0] * n
     if kind == '/Lab': return [0.0] * 3
     return [0.0]
 
@@ -37,9 +45,14 @@ def initial_color(space):
 def named_process_color(name, space, values):
     """An unnamed layer cut gets a cutter name, retaining its process color."""
     space = space.get_object()
+    if isinstance(space, list) and not space:
+        raise ValueError('This cut color cannot be preserved. Use a named spot color in the source file.')
     kind = str(space[0]) if isinstance(space, list) else str(space)
     count = {'/DeviceGray': 1, '/DeviceRGB': 3, '/DeviceCMYK': 4}.get(kind)
-    if kind == '/ICCBased': count = int(space[1].get_object()['/N'])
+    if kind == '/ICCBased':
+        if not isinstance(space, list) or len(space) < 2:
+            raise ValueError('This cut color cannot be preserved. Use a named spot color in the source file.')
+        count = int(space[1].get_object()['/N'])
     if count not in (1, 3, 4) or len(values) != count:
         raise ValueError('This cut color cannot be preserved. Use a named spot color in the source file.')
     white = [0] * count if count == 4 else [1] * count
@@ -80,7 +93,7 @@ class CutColors:
                         raise ValueError('This older saved job does not include the original color of its unnamed cuts. Re-add the original file; no colors were changed.')
                     if not values or any(not math.isfinite(v) for v in values):
                         raise ValueError('Invalid source cut color values. Re-add the original file.')
-                    original_spot = isinstance(space, list) and space[0] == '/Separation'
+                    original_spot = isinstance(space, list) and bool(space) and space[0] == '/Separation'
                     if original_spot:
                         if len(space) != 4 or len(values) != 1:
                             raise ValueError('Invalid source cut spot color.')

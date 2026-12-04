@@ -49,15 +49,13 @@ def normalize_ip(value):
     if not isinstance(value, str):
         return 'unknown'
     text = value.strip().lower()
-    if text.startswith('::ffff:'):
-        mapped = text[len('::ffff:'):]
-        try:
-            address = ipaddress.ip_address(mapped)
-        except ValueError:
-            return text
-        if address.version == 4:
-            return str(address)
-    return text
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    if address.version == 6 and address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(address)
 
 
 def _plausible(pin):
@@ -114,12 +112,17 @@ def _parse_record(raw):
     try:
         salt = bytes.fromhex(data.get('salt', ''))
         digest = bytes.fromhex(data.get('hash', ''))
-        n = int(data.get('n'))
-        r = int(data.get('r'))
-        p = int(data.get('p'))
+        raw_n = data.get('n')
+        raw_r = data.get('r')
+        raw_p = data.get('p')
     except (TypeError, ValueError):
         return None
-    if not salt or not digest or not (2 ** 12 <= n <= _MAX_N) or r != SCRYPT_R or p != SCRYPT_P:
+    if type(raw_n) is not int or type(raw_r) is not int or type(raw_p) is not int:
+        return None
+    n, r, p = raw_n, raw_r, raw_p
+    if (not 1 <= len(salt) <= 64 or not 1 <= len(digest) <= 64
+            or not (2 ** 12 <= n <= _MAX_N) or (n & (n - 1)) != 0
+            or r != SCRYPT_R or p != SCRYPT_P):
         return None
     return {'salt': salt, 'hash': digest, 'n': n, 'r': r, 'p': p, 'policy': 2 if data.get('policy') == 2 else 0}
 

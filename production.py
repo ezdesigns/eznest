@@ -4,6 +4,8 @@ import io
 import json
 import html
 import copy
+import math
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -111,7 +113,7 @@ def media_metadata(media):
             kept[key] = value
     for key in ('rollWidthMm', 'printableWidthMm', 'markMarginMm'):
         value = media.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
             kept[key] = float(value)
     return kept or None
 
@@ -173,7 +175,7 @@ def validate_svg_payload(text):
     ns = '{http://www.w3.org/2000/svg}'
     if root.tag != ns + 'svg':
         raise ValueError('Export must be an SVG document.')
-    forbidden = {'script', 'foreignObject', 'animate', 'animateTransform', 'set', 'style', 'a'}
+    forbidden = {'script', 'foreignObject', 'animate', 'animateTransform', 'animateMotion', 'set', 'style', 'a', 'handler', 'iframe', 'object', 'embed'}
     for node in root.iter():
         if not node.tag.startswith(ns) or node.tag.split('}')[-1] in forbidden:
             raise ValueError('Unsupported active SVG export content.')
@@ -183,6 +185,10 @@ def validate_svg_payload(text):
                 raise ValueError('Unsupported SVG event or style content.')
             if local == 'href' and not (value.startswith('#') or value.startswith(('data:image/png;base64,', 'data:image/jpeg;base64,', 'data:image/webp;base64,'))):
                 raise ValueError('External SVG references cannot be released.')
+            for match in re.finditer(r'url\s*\(([^)]*)\)', value, flags=re.IGNORECASE):
+                target = match.group(1).strip().strip('\'"').strip()
+                if not target.startswith('#'):
+                    raise ValueError('External SVG references cannot be released.')
     return root
 
 

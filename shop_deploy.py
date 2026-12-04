@@ -70,8 +70,12 @@ def normalize_output_base(value):
         return ''
     if parsed.query or parsed.fragment or parsed.params or parsed.path.rstrip('/'):
         return ''
-    if parsed.port:
-        return f'https://{parsed.hostname}:{parsed.port}'
+    try:
+        port = parsed.port
+    except ValueError:
+        return ''
+    if port:
+        return f'https://{parsed.hostname}:{port}'
     return f'https://{parsed.hostname}'
 
 
@@ -89,14 +93,18 @@ def output_url_allowed(value):
 
 def allowed_output_request(url):
     """True when url is an https request on the allowlisted OUTPUT origin."""
-    if not isinstance(url, str) or not url:
+    if not isinstance(url, str) or not url or any(ord(char) < 33 for char in url):
         return False
     parsed = urlparse(url)
     if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.params:
         return False
     if not parsed.hostname or '\\' in parsed.path or not parsed.path.startswith('/'):
         return False
-    origin = f'https://{parsed.hostname}' + (f':{parsed.port}' if parsed.port else '')
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    origin = f'https://{parsed.hostname}' + (f':{port}' if port else '')
     return output_url_allowed(origin)
 
 

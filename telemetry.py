@@ -111,10 +111,12 @@ def measurements(job, result):
     # Arbitrary preset names/IDs are never stored verbatim in telemetry.
     material_key = hashlib.sha256(str(material).encode()).hexdigest()[:32] if material else None
     material_class = {'white-gloss': 'moto_regular', 'holographic': 'moto_holographic', 'chrome': 'moto_chrome'}.get(material, 'custom' if material else 'unknown')
+    printable_area = number(width * length / 1e6)
+    roll_area = number(roll_width * length / 1e6) if roll_width is not None else None
     return {'jobCodes': codes(source_codes), 'materialKey': material_key, 'materialClass': material_class,
             'printableWidthMm': width, 'rollWidthMm': roll_width, 'lengthMm': length,
-            'printableAreaM2': width * length / 1e6,
-            'rollAreaM2': roll_width * length / 1e6 if roll_width is not None else None,
+            'printableAreaM2': printable_area,
+            'rollAreaM2': roll_area,
             'protectedArtworkAreaM2': area / 1e6,
             'unusedPrintablePercent': max(0, 100 * (1 - area / (width * length))),
             'pieceCount': len(result.get('placements', [])),
@@ -249,7 +251,7 @@ def record_stock(directory, roll_id, material_key, remaining_mm, request_id, exp
     """Authoritative measured stock; optimistic revision + request ID prevents replay."""
     for value in (roll_id, material_key, request_id):
         identifier(value)
-    number(remaining_mm)
+    remaining_mm = float(number(remaining_mm))
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError('Supply the current roll revision (zero for a new roll).')
     fingerprint = hashlib.sha256(json.dumps([roll_id, material_key, remaining_mm, expected_revision]).encode()).hexdigest()
