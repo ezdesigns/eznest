@@ -1022,7 +1022,6 @@ input[type="number"], .piece-count, .used-width, #savings-value, #savings-contex
 #nest-complete-close { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; }
 #nest-complete-close:focus-visible { outline: 2px solid var(--workbench-accent); outline-offset: 2px; }
 @keyframes nest-complete-enter { from { opacity: 0; transform: translate(-50%, -6px) scale(0.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-@keyframes nest-complete-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes nest-complete-check { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
 @media (max-width: 720px) { #nest-complete { top: calc(144px + env(safe-area-inset-top, 0px)); gap: 10px; padding-left: 14px; } #nest-complete strong { font-size: 16px; } }
 @media (pointer: coarse), (max-width: 720px) {
@@ -1031,4 +1030,4 @@ input[type="number"], .piece-count, .used-width, #savings-value, #savings-contex
   .tabs button, button.link, .choice button, .output-link-menu button, #settings-support > summary { min-height: 44px; }
   .job-panel > .material-area > select, #nesting-effort, .preview-tools select { font-size: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { #nest-complete { animation: nest-complete-fade 160ms ease; } .nest-complete-check path { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #nest-complete, .nest-complete-check path { animation: none; } }
