@@ -958,6 +958,7 @@ body:is([data-step="confirm"], [data-step="sent"]) #sticker-fill { display: none
   border-radius: 12px; max-height: calc(100dvh - 32px); overflow-y: auto;
   overscroll-behavior: contain; scrollbar-gutter: stable;
 }
+#stock { scrollbar-gutter: auto; }
 #setup-shop.output-brand, #max-output-dialog.output-brand { overscroll-behavior: contain; scrollbar-gutter: stable; }
 input[type="number"], .piece-count, .used-width, #savings-value, #savings-context, #inventory-materials strong, #copies-summary, #sticker-fill-count, .file-count, #fill-result-heading, .step-number { font-variant-numeric: tabular-nums; }
 :is(#settings, #stock, #material-dialog, #output-settings, #feedback-dialog, #folder-picker, #guide-review, #cut-review, #preparation-review, #pin-gate)::backdrop { background: #1c1c1c66; }
