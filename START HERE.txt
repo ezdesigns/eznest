@@ -1,4 +1,4 @@
-eznest 1.0.0-rc.5 | Windows x64 | Shop release candidate
+eznest | Windows x64 | See version.json for current release version
 
 START
 Extract the complete ZIP into a writable folder.

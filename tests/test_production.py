@@ -82,7 +82,7 @@ class FolderTests(unittest.TestCase):
     def test_waits_for_stable_file_and_detects_new_revision(self):
         now=[0.0]
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);ready=root/'Ready';ready.mkdir();file=ready/'bike.svg';file.write_text('<svg/>')
+            root=Path(directory).resolve();ready=root/'Ready';ready.mkdir();file=ready/'bike.svg';file.write_text('<svg/>')
             queue=FolderQueue(root/'folder.json',clock=lambda:now[0]);first=queue.connect(str(ready));self.assertEqual(first['files'][0]['status'],'settling')
             now[0]=3;item=queue.scan()['files'][0];self.assertEqual(item['status'],'ready');self.assertEqual(queue.read(item['id'],item['revision']),'<svg/>')
             file.write_text('<svg>changed</svg>');self.assertEqual(queue.scan()['files'][0]['status'],'settling')
@@ -91,15 +91,26 @@ class FolderTests(unittest.TestCase):
 
     def test_folder_is_read_only_and_rejects_unknown_file_ids(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);ready=root/'Ready';ready.mkdir();file=ready/'original.svg';file.write_text('original')
+            root=Path(directory).resolve();ready=root/'Ready';ready.mkdir();file=ready/'original.svg';file.write_text('original')
             queue=FolderQueue(root/'folder.json');queue.connect(str(ready));queue.scan()
             with self.assertRaises(ValueError):queue.read('../elsewhere','x')
             queue.disconnect();self.assertEqual(file.read_text(),'original');self.assertFalse(queue.scan()['connected'])
 
     def test_missing_folder_is_explicit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);ready=root/'Ready';ready.mkdir();queue=FolderQueue(root/'folder.json');queue.connect(str(ready));ready.rmdir()
+            root=Path(directory).resolve();ready=root/'Ready';ready.mkdir();queue=FolderQueue(root/'folder.json');queue.connect(str(ready));ready.rmdir()
             self.assertIn('unavailable',queue.scan()['error'])
+
+    def test_rejects_symlink_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve();target=root/'Real';target.mkdir();link=root/'Linked'
+            try:
+                link.symlink_to(target,target_is_directory=True)
+            except (OSError,NotImplementedError):
+                self.skipTest('symlinks unavailable in this environment')
+            queue=FolderQueue(root/'folder.json')
+            with self.assertRaisesRegex(ValueError,'link'):
+                queue.connect(str(link))
 
 
 if __name__=='__main__':unittest.main()

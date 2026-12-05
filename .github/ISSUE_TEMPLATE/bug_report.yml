@@ -25,7 +25,7 @@ body:
     attributes:
       label: Ez Nest version
       description: Shown in Settings, App updates.
-      placeholder: 1.0.0-rc.5
+      placeholder: "e.g. 1.0.0 (from Settings -> App updates)"
     validations:
       required: true
   - type: dropdown

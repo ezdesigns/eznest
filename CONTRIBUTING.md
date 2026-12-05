@@ -17,12 +17,7 @@ Node is only used to check the page. There is no npm install.
 
 ```powershell
 node --check web.js
-node tests/test_queue.cjs
-node tests/test_shop_profiles.cjs
-node tests/test_cut_mapping.cjs
-node tests/test_production_features.cjs
-node tests/test_boundaries.cjs
-node tests/test_illustrator_bridge.cjs
+Get-ChildItem tests/test_*.cjs | ForEach-Object { node $_.FullName }
 pwsh -NoProfile -File tests/test_update_helper.ps1
 ```
 

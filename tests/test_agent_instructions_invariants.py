@@ -637,5 +637,121 @@ class ProductionFilesContractInvariantsTest(unittest.TestCase):
                     pdf_io.validate_layer_usage(bad_group)
 
 
+def find_csp_html_violations(html_text, source_name='page.html'):
+    """Detect inline style attributes, inline event handlers, and inline script/style blocks."""
+    from html.parser import HTMLParser
+
+    violations = []
+
+    class _CspScanner(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=False)
+            self._inline_script = False
+            self._inline_style = False
+
+        def handle_starttag(self, tag, attrs):
+            tag_l = tag.lower()
+            line = self.getpos()[0]
+            attr_names = []
+            for name, _ in attrs:
+                if not name:
+                    continue
+                low = name.lower()
+                attr_names.append(low)
+                if low == 'style':
+                    violations.append(f'{source_name}:{line}: inline style attribute on <{tag_l}> violates style-src self')
+                elif low.startswith('on') and len(low) > 2:
+                    violations.append(f'{source_name}:{line}: inline event handler {low} on <{tag_l}> violates script-src self')
+            if tag_l == 'style':
+                self._inline_style = True
+                violations.append(f'{source_name}:{line}: inline <style> tag violates style-src self')
+            elif tag_l == 'script' and 'src' not in attr_names:
+                self._inline_script = True
+
+        def handle_endtag(self, tag):
+            tag_l = tag.lower()
+            if tag_l == 'script':
+                self._inline_script = False
+            elif tag_l == 'style':
+                self._inline_style = False
+
+        def handle_data(self, data):
+            if self._inline_script and data.strip():
+                line = self.getpos()[0]
+                violations.append(f'{source_name}:{line}: inline <script> body violates script-src self')
+
+    scanner = _CspScanner()
+    scanner.feed(html_text)
+    scanner.close()
+    return violations
+
+
+_VERSION_TOKEN_RE = re.compile(r'\b\d+\.\d+\.\d+-rc\.\d+\b')
+
+
+def find_stale_version_copies(text, current_version, source_name):
+    """Detect hardcoded pre-release version strings that contradict version.json."""
+    violations = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for match in _VERSION_TOKEN_RE.finditer(line):
+            found = match.group(0)
+            if found != current_version:
+                violations.append(
+                    f'{source_name}:{lineno}: hardcoded version {found!r} contradicts version.json ({current_version!r})'
+                )
+    return violations
+
+
+class CspAndVersionSourceInvariantsTest(unittest.TestCase):
+    def test_shipped_html_has_no_inline_styles_scripts_or_handlers(self):
+        html_files = ['web.html', 'index.html', 'production.html']
+        all_violations = []
+        for name in html_files:
+            path = REPO_ROOT / name
+            if not path.exists():
+                continue
+            all_violations.extend(find_csp_html_violations(path.read_text(encoding='utf-8'), name))
+        self.assertEqual(all_violations, [], f'CSP violations in shipped HTML: {all_violations}')
+
+    def test_negative_control_csp_scanner_catches_inline_violations(self):
+        bad_cases = [
+            ('inline_style_attr', '<pre id="telemetry-preview" style="white-space:pre-wrap"></pre>'),
+            ('inline_onclick', '<button onclick="alert(1)">Click</button>'),
+            ('inline_style_tag', '<style>body{color:red}</style>'),
+            ('inline_script_body', '<script>window.x = 1;</script>'),
+        ]
+        for label, snippet in bad_cases:
+            with self.subTest(case=label):
+                hits = find_csp_html_violations(snippet, f'{label}.html')
+                self.assertTrue(hits, f'CSP scanner failed to catch {label}')
+        self.assertEqual(
+            find_csp_html_violations('<script src="/web.js"></script><pre id="ok"></pre>', 'clean.html'),
+            [],
+        )
+
+    def test_single_version_source_no_stale_rc_copies_in_entry_files(self):
+        current = json.loads((REPO_ROOT / 'version.json').read_text(encoding='utf-8'))['version']
+        entry_files = [
+            'README.md',
+            'START HERE.txt',
+            'web.html',
+            'index.html',
+            'production.html',
+            '.github/ISSUE_TEMPLATE/bug_report.yml',
+        ]
+        all_violations = []
+        for rel in entry_files:
+            path = REPO_ROOT / rel
+            if not path.exists():
+                continue
+            all_violations.extend(find_stale_version_copies(path.read_text(encoding='utf-8'), current, rel))
+        self.assertEqual(all_violations, [], f'Stale hardcoded versions found: {all_violations}')
+
+    def test_negative_control_version_scanner_catches_stale_copies(self):
+        hits = find_stale_version_copies('**1.0.0-rc.5** is the shop release candidate.', '1.0.0-rc.10', 'README.md')
+        self.assertTrue(hits)
+        self.assertEqual(find_stale_version_copies('See version.json for current version.', '1.0.0-rc.10', 'README.md'), [])
+
+
 if __name__ == '__main__':
     unittest.main()
