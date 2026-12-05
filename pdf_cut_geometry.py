@@ -3,7 +3,8 @@ from shapely.geometry import Polygon, box
 
 
 def nesting_boundary(path):
-    return Polygon(path.get('placementBoundary', path['pdfPoints']))
+    boundary = path.get('placementBoundary')
+    return Polygon(boundary if boundary is not None else path['pdfPoints'])
 
 
 def preserve_page_group(page, paths):

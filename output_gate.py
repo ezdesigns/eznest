@@ -204,8 +204,8 @@ def _signed_body(payload):
     credential = payload.get('credential') if isinstance(payload.get('credential'), str) else ''
     return {
         'v': 2,
-        'lastOkAt': last if isinstance(last, int) or last is None else None,
-        'lastAttemptAt': attempt if isinstance(attempt, int) else None,
+        'lastOkAt': last if (isinstance(last, int) and not isinstance(last, bool)) or last is None else None,
+        'lastAttemptAt': attempt if isinstance(attempt, int) and not isinstance(attempt, bool) else None,
         'reason': reason,
         'credential': credential,
         'revoked': _fingerprint_list(payload.get('revoked')),
@@ -269,7 +269,7 @@ def _record_altered(directory, token):
     if not token or not isinstance(raw, dict):
         return False
     mac = raw.get('mac')
-    if not isinstance(mac, str) or len(mac) != 64:
+    if not isinstance(mac, str) or not mac:
         return False
     if raw.get('credential') != credential_fingerprint(token):
         return False
@@ -354,6 +354,12 @@ def note_paired(directory, now=None):
 def note_disconnected(directory, now=None):
     stamp = _stamp(now)
     with LOCK:
+        raw = _read_state(directory)
+        revoked = _stored_revoked(directory)
+        if not _history_path(directory).exists() and (raw.get('mac') or revoked or _revocation_path(directory).exists()):
+            _note_history(directory, revoked)
+        elif revoked:
+            _note_history(directory, revoked)
         _write_state(directory, {'v': 2, 'lastOkAt': None, 'lastAttemptAt': stamp, 'reason': 'disconnected'})
 
 
@@ -455,9 +461,9 @@ def _verdict(directory, token, stamp):
     if not _mac_ok(token, raw):
         return {'open': False, 'reason': 'unchecked', 'state': 'unchecked', 'can_check_in': True}
     last = raw.get('lastOkAt')
-    if isinstance(last, int) and last > stamp:
+    if isinstance(last, int) and not isinstance(last, bool) and last > stamp:
         return {'open': False, 'reason': 'reconnect', 'state': 'reconnect', 'can_check_in': True}
-    if not isinstance(last, int) or last <= 0:
+    if not isinstance(last, int) or isinstance(last, bool) or last <= 0:
         closed = reason if reason in ('disconnected', 'revoked') else 'unchecked'
         return {'open': False, 'reason': closed, 'state': closed, 'can_check_in': closed != 'revoked'}
     return {'open': True, 'reason': '', 'state': 'ok', 'age': stamp - last, 'can_check_in': False}

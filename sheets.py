@@ -190,9 +190,10 @@ def validate_sheets(job,result):
     offset=0; shapes={}
     from shapely.affinity import translate
     for index,sheet in enumerate(sheets):
-        if sheet['index']!=index or abs(sheet['offset']-offset)>.001: raise ValueError('Invalid sheet numbering or offsets.')
+        if type(sheet.get('index')) is not int or sheet['index']!=index or isinstance(sheet.get('offset'), bool) or not isinstance(sheet.get('offset'), (int, float)) or not math.isfinite(sheet['offset']) or abs(sheet['offset']-offset)>.001: raise ValueError('Invalid sheet numbering or offsets.')
         length=number(sheet['usedLength'],'Sheet used length',.01,5000)
-        if length>(5000 if job['settings'].get('continuous') else job['settings'].get('sheetLength',5000))+.001: raise ValueError('A sheet exceeds the selected maximum length.')
+        sheet_limit = 5000 if job['settings'].get('continuous') else (job['settings'].get('sheetLength') if job['settings'].get('sheetLength') is not None else 5000)
+        if length>sheet_limit+.001: raise ValueError('A sheet exceeds the selected maximum length.')
         indices=[i for i,p in enumerate(placements) if p.get('sheet')==index]
         local=[{**placements[i],'y':placements[i]['y']-offset} for i in indices]
         if not local: raise ValueError('Empty sheets are not valid.')
