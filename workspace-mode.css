@@ -1,5 +1,5 @@
 /* Header layout for the single upload-and-nest workspace. */
-html { overflow-y: scroll; scrollbar-gutter: stable; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; }
+html { overflow-y: scroll; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; }
 button, a, summary, label.button, label.drop, label#add-files, [role="button"] { touch-action: manipulation; }
 button, summary, label.button, .workspace-mode, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .workspace-header.shop-header, .workspace-header.app-header {
