@@ -142,6 +142,7 @@ function status(message, failed) {
   const el = $('status');
   el.textContent = message || '';
   el.classList.toggle('error', !!failed);
+  if (importing && !failed) $('import-detail').textContent = message || 'Preparing artwork and cut lines…';
 }
 
 function prefs() {
@@ -927,6 +928,12 @@ function applySetsToFiles() {
 }
 
 function renderActions() {
+  $('import-overlay').hidden = !importing;
+  $('drop').setAttribute('aria-busy', String(importing));
+  if (!importing) {
+    $('import-filename').textContent = '';
+    $('import-detail').textContent = 'Preparing artwork and cut lines…';
+  }
   document.body.dataset.saving = String(saving);
   $('confirm').setAttribute('aria-busy', String(saving));
   if (saving) $('confirm-send').textContent = choosingSaveLocation ? 'Choose a save location…' : 'Preparing file…';
@@ -2515,6 +2522,7 @@ async function importPdf(file, operation) {
 }
 
 async function readEntry(file) {
+  $('import-filename').textContent = file.name;
   const pdf = /\.(pdf|ai)$/i.test(file.name);
   if (!pdf && !/\.svg$/i.test(file.name)) throw Error(file.name + ' is not SVG, PDF, or PDF-compatible AI.');
   if (!pdf && file.size > 8_000_000) throw Error(file.name + ' is too large for the SVG reader. Export it as a PDF to import large artwork.');
@@ -2566,6 +2574,7 @@ async function importFiles(fileList, replace) {
   try {
     await flushDraft();
     for (const file of files) {
+      status(files.length > 1 ? `Loading file ${entries.length + 1} of ${files.length}…` : 'Preparing artwork and cut lines…');
       try { entries.push(await readEntry(file)); }
       catch (error) {
         if (!error.importCancelled) error.message = file.name + ': ' + error.message + (files.length > 1 ? ' No files from this selection were added.' : '');
@@ -2575,6 +2584,7 @@ async function importFiles(fileList, replace) {
     // Commit the new draft before replacing the visible job. A failed save or
     // import keeps the previous draft and layout intact.
     draftNotice('Saving…');
+    status('Saving your job…');
     await persistDraft(draftSnapshot(replace ? entries : [...kits, ...entries, ...stickers], replace ? {sets:'1'} : {}, replace ? null : illustratorHandoff));
   } catch (error) {
     draftNotice(kits.length ? 'Previous job kept' : '');

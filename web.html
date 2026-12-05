@@ -284,6 +284,14 @@
   </header>
   <div class="workspace-grid">
   <section class="canvas-area" aria-label="Layout">
+    <div id="import-overlay" class="import-overlay" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <div class="import-progress">
+        <span class="import-spinner" aria-hidden="true"></span>
+        <strong>Loading your file…</strong>
+        <span id="import-filename" class="import-filename"></span>
+        <span id="import-detail">Preparing artwork and cut lines…</span>
+      </div>
+    </div>
 <section id="setup" hidden>
   <div class="setup-heading">
     <div>
