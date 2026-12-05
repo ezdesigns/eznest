@@ -1,9 +1,7 @@
 """Whole-piece sheet allocation with a valid fallback for every optimized sheet."""
-import copy
 import math
 import time
 from collections import Counter
-from shapely.geometry import Polygon
 from shapely.affinity import rotate
 from engine import part_polygon, solve, validate_job, validate_result, number, publish_result, compact_result, PIECE_CAP, ORDER_PIECE_CAP
 
@@ -33,7 +31,9 @@ def continuous_nest(job, progress_path=None):
     repeated = (all(p.area >= w*h*.98 for p, (w,h) in zip(polygons,dims))
                 and max(w for w,h in dims)-min(w for w,h in dims) < .02
                 and max(h for w,h in dims)-min(h for w,h in dims) < .02)
+    baseline = None
     if repeated:
+        best_grid = None
         for angle in settings['rotations'] or range(0, 180, 5):
             bounds = [rotate(p, angle, origin=(0,0)).bounds for p in polygons]
             cell_w = max(b[2]-b[0] for b in bounds) + .22
@@ -42,12 +42,25 @@ def continuous_nest(job, progress_path=None):
             if columns < 1: continue
             length = 2*margin + math.ceil(count/columns)*(cell_h+gap)-gap
             if length > limit: continue
+            if baseline is None:
+                baseline = length
+            if best_grid is None or length < best_grid[0]:
+                best_grid = (length, angle, bounds, cell_w, cell_h, columns)
+        if best_grid is not None:
+            length, angle, bounds, cell_w, cell_h, columns = best_grid
             placements = []
+            step_x = cell_w + gap
+            step_y = cell_h + gap
+            base_m = margin + .11
+            idx = 0
             for part, b in zip(job['parts'], bounds):
+                pid = part['id']
+                bx0, by0 = b[0], b[1]
                 for _ in range(part.get('quantity',1)):
-                    row, col = divmod(len(placements), columns)
-                    placements.append({'id':part['id'], 'x':margin+.11+col*(cell_w+gap)-b[0],
-                                       'y':margin+.11+row*(cell_h+gap)-b[1], 'rotation':angle})
+                    row, col = divmod(idx, columns)
+                    placements.append({'id':pid, 'x':base_m+col*step_x-bx0,
+                                       'y':base_m+row*step_y-by0, 'rotation':angle})
+                    idx += 1
             candidates.append({'width':width,'usedLength':length,'placements':placements})
     # For other shapes, preserve bounded solver inputs and join the checked
     # strips without repeated top/bottom margins. Mixed jobs share each strip.
@@ -61,6 +74,7 @@ def continuous_nest(job, progress_path=None):
         length = offset + 2*margin-gap
         if length > limit:
             raise ValueError('This order exceeds the continuous PDF limit (196.85 in / 16.4 ft) or the available roll. Use shorter print sections or fewer copies.')
+        baseline = length
         candidates.append({'width':width,'usedLength':length,'placements':placements})
     best = min(candidates, key=lambda r:r['usedLength'])
     # Validation uses the whole order, including spacing across former seams.
@@ -72,7 +86,8 @@ def continuous_nest(job, progress_path=None):
         best = tightened
     shapes = validate_result(checked_job, best)
     area = sum(p.area for p in shapes)
-    baseline = candidates[0]['usedLength']
+    if baseline is None:
+        baseline = candidates[0]['usedLength']
     best.update(placements=[{**p,'sheet':0} for p in best['placements']], area=area,
                 utilization=area/(width*best['usedLength']), elapsed=time.monotonic()-started,
                 validated=True, engine='Continuous roll with checked row orientations and bounded search',
@@ -102,30 +117,47 @@ def split_nest(job, progress_path=None):
             corners=list(poly.minimum_rotated_rectangle.exterior.coords)
             angles=list(range(0,360,15))+[90-math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])) for a,b in zip(corners,corners[1:])]
         variants=[]
+        seen_dims=set()
         for angle in angles:
             x0,y0,x1,y1=rotate(poly,angle,origin=(0,0)).bounds
             # Tiny source-coordinate differences between repeated stickers
             # should not prevent them sharing a row. Round outward only.
             w=math.ceil((x1-x0+.22)*10)/10; h=math.ceil((y1-y0+.22)*10)/10
-            if w<=usable_w and h<=usable_h: variants.append((w,h,x0,y0,angle))
+            if w<=usable_w and h<=usable_h and (w,h) not in seen_dims:
+                seen_dims.add((w,h))
+                variants.append((w,h,x0,y0,angle,w*h))
         if not variants: raise ValueError(f"{part.get('name',part['id'])} cannot fit on one sheet. Increase the dimensions; pieces are never cut into sections.")
-        for _ in range(part.get('quantity',1)): copies.append((part,variants))
-    copies.sort(key=lambda item:max(v[0]*v[1] for v in item[1]),reverse=True)
-    for part,variants in copies:
-        choices=[]
+        min_vw = min(v[0] for v in variants)
+        min_vh = min(v[1] for v in variants)
+        min_va = min(v[5] for v in variants)
+        best_new_variant = min(variants, key=lambda v:(v[5],v[1],v[0]))
+        max_va = max(v[5] for v in variants)
+        entry = (part, variants, min_vw, min_vh, min_va, best_new_variant, max_va)
+        for _ in range(part.get('quantity',1)): copies.append(entry)
+    copies.sort(key=lambda item:item[6],reverse=True)
+    for part,variants,min_vw,min_vh,min_va,best_new_variant,_ in copies:
+        best_choice = None
         for bi,bin in enumerate(bins):
             if len(bin['placements']) >= PIECE_CAP:
                 continue
             for ri,(x,y,w,h) in enumerate(bin['free']):
+                if w < min_vw - 1e-8 or h < min_vh - 1e-8:
+                    continue
+                rect_area = w * h
+                if rect_area < min_va - 1e-8:
+                    continue
                 for variant in variants:
-                    vw,vh,*_=variant
-                    if vw<=w+1e-8 and vh<=h+1e-8: choices.append((vw*vh,w*h-vw*vh,bi,ri,variant))
-        if choices:
-            _,_,bi,ri,variant=min(choices,key=lambda v:(v[0],v[1]))
+                    vw,vh,_,_,_,va=variant
+                    if vw<=w+1e-8 and vh<=h+1e-8:
+                        waste = rect_area - va
+                        if best_choice is None or va < best_choice[0] or (va == best_choice[0] and waste < best_choice[1]):
+                            best_choice = (va, waste, bi, ri, variant)
+        if best_choice is not None:
+            _,_,bi,ri,variant=best_choice
         else:
             bins.append({'free':[(margin,margin,usable_w,usable_h)],'placements':[]})
-            bi=len(bins)-1; ri=0; variant=min(variants,key=lambda v:(v[0]*v[1],v[1],v[0]))
-        bin=bins[bi]; x,y,w,h=bin['free'].pop(ri); vw,vh,x0,y0,angle=variant
+            bi=len(bins)-1; ri=0; variant=best_new_variant
+        bin=bins[bi]; x,y,w,h=bin['free'].pop(ri); vw,vh,x0,y0,angle,_=variant
         bin['placements'].append({'id':part['id'],'x':x+.11-x0,'y':y+.11-y0,'rotation':angle})
         if w-vw-gap>.01: bin['free'].append((x+vw+gap,y,w-vw-gap,vh))
         if h-vh-gap>.01: bin['free'].append((x,y+vh+gap,w,h-vh-gap))

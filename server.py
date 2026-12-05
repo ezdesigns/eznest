@@ -34,8 +34,7 @@ import print_export
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
-from engine import validate_job
-from production import validate_identity, manifest, make_package
+from production import manifest, make_package
 from folder_queue import FolderQueue, real_directory
 from output_folder import OutputFolder, stage_pack
 from nesting import validate_request
@@ -489,22 +488,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.loopback_client() and self.token_ok():
             return True
         return self.cookie_ok()
-
-    def _discard_request_body(self):
-        try:
-            size = int(self.headers.get('Content-Length', '0'))
-        except (TypeError, ValueError):
-            return
-        if size <= 0:
-            return
-        if size > 1_048_576:
-            size = 1_048_576
-        remaining = size
-        while remaining:
-            chunk = self.rfile.read(min(65536, remaining))
-            if not chunk:
-                return
-            remaining -= len(chunk)
 
     def origin_ok(self, origin):
         scheme = 'https://' if TLS else 'http://'

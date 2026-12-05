@@ -122,8 +122,7 @@ def piece_form(page, writer, analyzed, clip, selected=None):
         content, names = clipped_commands(*analyzed, clip)
     else:
         content = selected
-        parsed = ContentStream(None, None); parsed.set_data(content)
-        names = {values[0] for values, op in parsed.operations if op == b'Do'}
+        names = None
     resources = DictionaryObject(page['/Resources'])
     if '/XObject' in resources:
         original = resources['/XObject']

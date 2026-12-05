@@ -19,6 +19,7 @@ from pypdf.errors import LimitReachedError, PdfReadError
 from pypdf.generic import (ArrayObject, ContentStream, DecodedStreamObject,
                            DictionaryObject, NameObject, NullObject, NumberObject,
                            TextStringObject, RectangleObject)
+import shapely
 from shapely.geometry import Polygon, LineString, box, MultiPoint
 from shapely.affinity import rotate, translate
 from shapely.strtree import STRtree
@@ -134,22 +135,54 @@ def curve_points(p0, p1, p2, p3, depth=0, tolerance=.02/MM):
     # distances avoid constructing a GEOS line and two points at each step.
     # Clamp to the segment: distance to its infinite line misses curves that
     # double back past either endpoint, including collinear control points.
-    dx, dy = p3[0]-p0[0], p3[1]-p0[1]
-    length = math.hypot(dx, dy)
-    def distance(p):
-        x, y = p[0]-p0[0], p[1]-p0[1]
-        if not length:
-            return math.hypot(x, y)
-        ux, uy = dx/length, dy/length
-        projection = max(0, min(length, x*ux+y*uy))
-        return math.hypot(x-projection*ux, y-projection*uy)
-    if depth >= 14 or max(distance(p1), distance(p2)) <= tolerance:
-        return [p3]
-    mid = lambda a, b: [(a[0]+b[0])/2, (a[1]+b[1])/2]
-    a, b, c = mid(p0, p1), mid(p1, p2), mid(p2, p3)
-    d, e = mid(a, b), mid(b, c)
-    f = mid(d, e)
-    return curve_points(p0, a, d, f, depth+1, tolerance) + curve_points(f, e, c, p3, depth+1, tolerance)
+    tol_sq = tolerance * tolerance
+    out = []
+
+    def _sub(x0, y0, x1, y1, x2, y2, x3, y3, d):
+        if d < 14:
+            dx = x3 - x0
+            dy = y3 - y0
+            len_sq = dx * dx + dy * dy
+            ax, ay = x1 - x0, y1 - y0
+            bx, by = x2 - x0, y2 - y0
+            if len_sq == 0.0:
+                d1 = ax * ax + ay * ay
+                d2 = bx * bx + by * by
+            else:
+                inv = 1.0 / len_sq
+                t1 = (ax * dx + ay * dy) * inv
+                if t1 <= 0.0:
+                    d1 = ax * ax + ay * ay
+                elif t1 >= 1.0:
+                    ex, ey = ax - dx, ay - dy
+                    d1 = ex * ex + ey * ey
+                else:
+                    ex, ey = ax - t1 * dx, ay - t1 * dy
+                    d1 = ex * ex + ey * ey
+                t2 = (bx * dx + by * dy) * inv
+                if t2 <= 0.0:
+                    d2 = bx * bx + by * by
+                elif t2 >= 1.0:
+                    ex, ey = bx - dx, by - dy
+                    d2 = ex * ex + ey * ey
+                else:
+                    ex, ey = bx - t2 * dx, by - t2 * dy
+                    d2 = ex * ex + ey * ey
+            if d1 > tol_sq or d2 > tol_sq:
+                ax0, ay0 = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+                bx0, by0 = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+                cx0, cy0 = (x2 + x3) * 0.5, (y2 + y3) * 0.5
+                dx0, dy0 = (ax0 + bx0) * 0.5, (ay0 + by0) * 0.5
+                ex0, ey0 = (bx0 + cx0) * 0.5, (by0 + cy0) * 0.5
+                fx0, fy0 = (dx0 + ex0) * 0.5, (dy0 + ey0) * 0.5
+                nd = d + 1
+                _sub(x0, y0, ax0, ay0, dx0, dy0, fx0, fy0, nd)
+                _sub(fx0, fy0, ex0, ey0, cx0, cy0, x3, y3, nd)
+                return
+        out.append([x3, y3])
+
+    _sub(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1], depth)
+    return out
 
 
 def path_text(commands):
@@ -642,8 +675,12 @@ def group_paths(paths):
     if not paths:raise ValueError('No cut lines found. Check the cut spot names or cut layer mapping, then import a file with vector cut strokes.')
     closed={i:Polygon(p['pdfPoints']) for i,p in enumerate(paths) if p.get('boundary',p['closed'])}
     open_paths=[LineString(p['pdfPoints']) for p in paths if not p.get('boundary',p['closed'])]
-    for i,path in enumerate(open_paths):
-        if any(path.equals(other) for other in open_paths[i+1:]):raise ValueError('Duplicate/coincident open cuts need review in the source.')
+    if len(open_paths) > 1:
+        open_tree = STRtree(open_paths)
+        oi, oj = open_tree.query(open_paths, predicate='intersects')
+        for i, j in zip(oi, oj):
+            if i < j and open_paths[i].equals(open_paths[j]):
+                raise ValueError('Duplicate/coincident open cuts need review in the source.')
     keys=list(closed); geometries=list(closed.values()); tree=STRtree(geometries)
     for i,a in closed.items():
         for position in tree.query(a):
@@ -654,7 +691,10 @@ def group_paths(paths):
     outer={i:p for i,p in closed.items() if not any(keys[k]!=i and geometries[k].covers(p) for k in tree.query(p))}
     if not outer:raise ValueError('No closed piece boundary found. Open cut paths need a containing closed boundary.')
     owned={i:[] for i in outer}
-    outer_keys=list(outer); boundaries=[p.buffer(.001) for p in outer.values()]; owner_tree=STRtree(boundaries)
+    outer_keys=list(outer); boundaries=[p.buffer(.001) for p in outer.values()]
+    for b in boundaries:
+        shapely.prepare(b)
+    owner_tree=STRtree(boundaries)
     for index,path in enumerate(paths):
         geometry=closed[index] if index in closed else LineString(path['pdfPoints'])
         owners=[outer_keys[k] for k in owner_tree.query(geometry) if boundaries[k].covers(geometry)]
@@ -734,12 +774,13 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
             # now known; never truncate the set that an operator must review.
             styles={p['strokeStyle'] for p in mapped if p.get('strokeStyle') and p.get('boundary')}
             boundaries=[nesting_boundary(p) for p in mapped if p.get('boundary')]
+            boundary_tree = STRtree(boundaries) if boundaries else None
             del candidates[first_candidate:]
             candidates.overflowed=False
             if prepare and styles:
                 def eligible(candidate):
-                    return candidate.get('strokeStyle') in styles and not any(
-                        Polygon(candidate['pdfPoints']).intersects(b) for b in boundaries)
+                    return candidate.get('strokeStyle') in styles and (
+                        boundary_tree is None or len(boundary_tree.query(Polygon(candidate['pdfPoints']), predicate='intersects')) == 0)
                 scratch=PdfWriter()
                 retry=scratch.add_page(original,excluded_keys=['/PieceInfo','/Thumb'])
                 if i in rotated_pages:
@@ -757,9 +798,13 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
             # an established cut. Interior decoration remains printed artwork.
             mapped=[p for p in paths if not p.get('fromUnlabeled')]
             styles={p['strokeStyle'] for p in mapped if p.get('strokeStyle') and p.get('boundary')}
-            boundaries=[nesting_boundary(p) for p in mapped if p.get('boundary')]
-            candidates[first_candidate:]=[c for c in candidates[first_candidate:] if prepare and c.get('strokeStyle') in styles
-                and not any(Polygon(c['pdfPoints']).intersects(b) for b in boundaries)]
+            if not (prepare and styles):
+                del candidates[first_candidate:]
+            else:
+                boundaries=[nesting_boundary(p) for p in mapped if p.get('boundary')]
+                boundary_tree = STRtree(boundaries) if boundaries else None
+                candidates[first_candidate:]=[c for c in candidates[first_candidate:] if c.get('strokeStyle') in styles
+                    and (boundary_tree is None or len(boundary_tree.query(Polygon(c['pdfPoints']), predicate='intersects')) == 0)]
         registration_removed += removed
         path_count += len(paths)
         if path_count>5000:raise ValueError('Use no more than 5000 cut paths per file.')
@@ -899,18 +944,23 @@ def prepare_nesting_geometry(job, documents=None):
     if type(bleed) not in (int, float) or not math.isfinite(bleed) or not 0 <= bleed <= 25:
         raise ValueError('Auto bleed must be from 0 to 25 mm.')
     parts = job.get('parts', []) + [p for fill in job.get('fillJobs', []) for p in fill['parts']]
+    piece_maps = {}
     for part in parts:
         part.pop('nestingPoints', None)
         if not bleed:
             continue
         original = Polygon(part['points'])
         if part.get('documentId'):
-            if not documents or part['documentId'] not in documents:
+            doc_id = part['documentId']
+            if not documents or doc_id not in documents:
                 raise ValueError('Load the original PDF before adding auto bleed.')
-            meta = documents[part['documentId']][1]
+            meta = documents[doc_id][1]
             if meta.get('artworkPreserved'):
                 raise ValueError('Prepared artwork already retains its bleed; automatic enlargement is unavailable.')
-            piece = next(p for p in meta['pieces'] if p['id'] == part['pdfPieceId'])
+            by_piece = piece_maps.get(doc_id)
+            if by_piece is None:
+                by_piece = piece_maps[doc_id] = {p['id']: p for p in meta['pieces']}
+            piece = by_piece[part['pdfPieceId']]
             transform = bleed_artwork_matrix(cut_bounds(piece), bleed)
             if transform is None:
                 continue
@@ -929,27 +979,70 @@ def validate_auto_bleed_export(job, result, documents):
     """Independently reject a stale/tampered layout at the final PDF boundary."""
     if not job.get('settings', {}).get('autoBleedMm'):
         return
+    import numpy as np
     checked = copy.deepcopy(job)
     prepare_nesting_geometry(checked, documents)
     parts = {p['id']: p for p in checked['parts']}
+    base_polygons = {pid: Polygon(p.get('nestingPoints', p['points'])) for pid, p in parts.items()}
+    orientations = {}
     settings = checked.get('settings', {})
     margin, gap = settings.get('margin', 0), settings.get('gap', 0)
     sheets = result.get('sheets') or [{'index': 0, 'offset': 0, 'usedLength': result['usedLength']}]
+    by_sheet = {}
+    for placement in result['placements']:
+        by_sheet.setdefault(placement.get('sheet', 0), []).append(placement)
     for sheet in sheets:
+        sheet_placements = by_sheet.get(sheet['index'], ())
+        if not sheet_placements:
+            continue
         boundary = box(margin, margin, result['width']-margin, sheet['usedLength']-margin)
-        occupied = []
-        for placement in result['placements']:
-            if placement.get('sheet', 0) != sheet['index']:
-                continue
-            part = parts[placement['id']]
-            shape = translate(rotate(Polygon(part.get('nestingPoints', part['points'])),
-                                     placement['rotation'], origin=(0, 0)),
-                              placement['x'], placement['y']-sheet['offset'])
-            if not boundary.buffer(.001).covers(shape) or any(
-                    shape.intersection(other).area > .0001 or shape.distance(other)+.001 < gap
-                    for other in occupied):
+        covered = boundary.buffer(.001)
+        shapely.prepare(covered)
+        b_x0, b_y0, b_x1, b_y1 = boundary.bounds
+        offset = sheet['offset']
+        n_occ = len(sheet_placements)
+        grouped_indices = {}
+        grouped_offsets = {}
+        for idx, placement in enumerate(sheet_placements):
+            key = (placement['id'], placement['rotation'])
+            if key not in orientations:
+                poly = rotate(base_polygons[placement['id']], placement['rotation'], origin=(0, 0))
+                orientations[key] = (poly, shapely.get_coordinates(poly), len(poly.interiors) == 0)
+            grouped_indices.setdefault(key, []).append(idx)
+            grouped_offsets.setdefault(key, []).append((placement['x'], placement['y'] - offset))
+        occupied = [None] * n_occ
+        for key, indices in grouped_indices.items():
+            poly, coords, simple = orientations[key]
+            offsets = grouped_offsets[key]
+            if simple and len(indices) > 1:
+                off_arr = np.asarray(offsets, dtype=np.float64)
+                batch = shapely.polygons(coords[None, :, :] + off_arr[:, None, :])
+                for pos, geom in zip(indices, batch):
+                    occupied[pos] = geom
+            else:
+                for pos, (px, py) in zip(indices, offsets):
+                    occupied[pos] = shapely.polygons(coords + (px, py)) if simple else translate(poly, px, py)
+        occ_arr = np.asarray(occupied, dtype=object)
+        all_bounds = shapely.bounds(occ_arr)
+        outside = ((all_bounds[:, 0] < b_x0) | (all_bounds[:, 1] < b_y0) |
+                   (all_bounds[:, 2] > b_x1) | (all_bounds[:, 3] > b_y1))
+        for idx in np.flatnonzero(outside):
+            if not covered.covers(occupied[int(idx)]):
                 raise ValueError('Auto bleed needs more space. Nest again with this bleed setting before exporting.')
-            occupied.append(shape)
+        if n_occ > 1:
+            tree = STRtree(occ_arr)
+            li, ri = tree.query(occ_arr, predicate='dwithin', distance=gap)
+            mask = li < ri
+            if np.any(mask):
+                la, rb = li[mask], ri[mask]
+                dists = shapely.distance(occ_arr[la], occ_arr[rb])
+                if np.any(dists + .001 < gap):
+                    raise ValueError('Auto bleed needs more space. Nest again with this bleed setting before exporting.')
+                zero_mask = dists == 0.0
+                if np.any(zero_mask):
+                    for a_i, b_i in zip(la[zero_mask], rb[zero_mask]):
+                        if occupied[int(a_i)].intersection(occupied[int(b_i)]).area > .0001:
+                            raise ValueError('Auto bleed needs more space. Nest again with this bleed setting before exporting.')
 
 
 def regmark_operators(width_mm, height_mm, margin_mm):
@@ -1043,7 +1136,12 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
     layers=ArrayObject(([print_group] if print_group else [])+list(groups.values())+([reg_group] if reg_group else []))
     writer.root_object[NameObject('/OCProperties')]=DictionaryObject({NameObject('/OCGs'):layers,NameObject('/D'):DictionaryObject({NameObject('/Order'):layers,NameObject('/ON'):layers})})
     parts={p['id']:p for p in job['parts']}
+    piece_maps={ident:{p['id']:p for p in meta['pieces']} for ident,(_,meta) in documents.items()}
+    clip_text_cache={}; cut_chunk_cache={}; bleed_cache={}
     sheets=result.get('sheets') or [{'index':0,'offset':0,'usedLength':result['usedLength']}]
+    placements_by_sheet={}
+    for placement in result['placements']:
+        placements_by_sheet.setdefault(placement.get('sheet',0),[]).append(placement)
     for sheet in sheets:
         if sheet_filter is not None and sheet['index']!=sheet_filter:continue
         if not 0<sheet['usedLength']<=5000 or not 0<result['width']<=5000:raise ValueError('PDF sheets are limited to 5000 mm per side. Set a maximum sheet length for a longer batch.')
@@ -1060,10 +1158,9 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
             NameObject('/Properties'):DictionaryObject(properties),
             NameObject('/ExtGState'):DictionaryObject({NameObject('/EZOverprint'):DictionaryObject({NameObject('/Type'):NameObject('/ExtGState'),NameObject('/OP'):__import__('pypdf').generic.BooleanObject(True)})})})
         page[NameObject('/Resources')]=resources;chunks=[];form_keys={}
-        for placement in result['placements']:
-            if placement.get('sheet',0)!=sheet['index']:continue
-            part=parts[placement['id']];ident=part['documentId'];meta=documents[ident][1]
-            piece=next(p for p in meta['pieces'] if p['id']==part['pdfPieceId'])
+        for placement in placements_by_sheet.get(sheet['index'],()):
+            part=parts[placement['id']];ident=part['documentId']
+            piece=piece_maps[ident][part['pdfPieceId']]
             x0,y1=piece['anchor'];theta=math.radians(placement['rotation']);c,s=math.cos(theta),math.sin(theta)
             tx=placement['x']/MM-c*x0-s*y1
             ty=(sheet['usedLength']-(placement['y']-sheet['offset']))/MM+s*x0-c*y1
@@ -1095,20 +1192,30 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
                 key=NameObject('/Art'+str(len(resources['/XObject'])+1))
                 form_keys[form_id]=key;resources['/XObject'][key]=forms[form_id][0]
             key=form_keys[form_id]
-            placement_cm=' '.join(f'{v:.9f}' for v in (c,-s,s,c,tx,ty))
-            bleed=bleed_artwork_matrix(cut_bounds(piece), bleed_mm) if piece.get('cutPaths') else None
-            if bleed:
-                bleed_cm=' '.join(f'{v:.9f}' for v in bleed)
-                chunk='q\n'+placement_cm+' cm\nq\n'+bleed_cm+' cm\nq\n'+path_text(piece['clipCommands'])+'\nW n\n'+str(key)+' Do\nQ\nQ\n'
+            placement_cm=f'{c:.9f} {-s:.9f} {s:.9f} {c:.9f} {tx:.9f} {ty:.9f}'
+            piece_key=(ident,piece['id'])
+            if piece_key not in bleed_cache:
+                bleed=bleed_artwork_matrix(cut_bounds(piece), bleed_mm) if piece.get('cutPaths') else None
+                bleed_cache[piece_key]=' '.join(f'{v:.9f}' for v in bleed) if bleed else None
+            bleed_cm=bleed_cache[piece_key]
+            do_op=('/OC /EZPrint BDC\n'+str(key)+' Do\nEMC') if print_group else (str(key)+' Do')
+            if bleed_cm:
+                if piece_key not in clip_text_cache:
+                    clip_text_cache[piece_key]=path_text(piece['clipCommands'])+'\nW n\n'
+                chunk='q\n'+placement_cm+' cm\nq\n'+bleed_cm+' cm\nq\n'+clip_text_cache[piece_key]+do_op+'\nQ\nQ\n'
             else:
-                clip_commands='' if forms[form_id][1] else path_text(piece['clipCommands'])+'\nW n\n'
-                chunk='q\n'+placement_cm+' cm\nq\n'+clip_commands+str(key)+' Do\nQ\n'
-            if print_group:
-                chunk = chunk.replace(str(key)+' Do', '/OC /EZPrint BDC\n'+str(key)+' Do\nEMC')
-            for path in piece['cutPaths']:
-                layer=keys[path['operation']][1]
-                chunk+='/OC '+layer+' BDC\n/EZOverprint gs\n'+cut_colors.paint(ident,path)+'\n0.25 w\n'+path_text(path['commands'])+'\nS\nEMC\n'
-            chunks.append(chunk+'Q')
+                if forms[form_id][1]:
+                    clip_commands=''
+                else:
+                    if piece_key not in clip_text_cache:
+                        clip_text_cache[piece_key]=path_text(piece['clipCommands'])+'\nW n\n'
+                    clip_commands=clip_text_cache[piece_key]
+                chunk='q\n'+placement_cm+' cm\nq\n'+clip_commands+do_op+'\nQ\n'
+            if piece_key not in cut_chunk_cache:
+                cut_chunk_cache[piece_key]=''.join(
+                    '/OC '+keys[path['operation']][1]+' BDC\n/EZOverprint gs\n'+cut_colors.paint(ident,path)+'\n0.25 w\n'+path_text(path['commands'])+'\nS\nEMC\n'
+                    for path in piece['cutPaths'])
+            chunks.append(chunk+cut_chunk_cache[piece_key]+'Q')
         if draw_marks:
             band=settings.get('markMargin') or settings.get('margin') or 0
             chunks.append('q\n/OC /EZRegLayer BDC\n/EZOverprint gs\n/EZReg CS 1 SCN\n0.4 w\n'+regmark_operators(result['width'], sheet['usedLength'], band)+'\nEMC\nQ')
