@@ -682,13 +682,16 @@ def group_paths(paths):
             if i < j and open_paths[i].equals(open_paths[j]):
                 raise ValueError('Duplicate/coincident open cuts need review in the source.')
     keys=list(closed); geometries=list(closed.values()); tree=STRtree(geometries)
+    outer={i:p for i,p in closed.items() if not any(keys[k]!=i and geometries[k].covers(p) for k in tree.query(p))}
     for i,a in closed.items():
         for position in tree.query(a):
             j=keys[position]; b=closed[j]
             if j<=i:continue
             if a.equals(b):raise ValueError('Duplicate/coincident cut boundaries need review in the source.')
-            if a.intersection(b).area>.001 and not a.covers(b) and not b.covers(a):raise ValueError('Cut boundaries overlap without a unique piece owner.')
-    outer={i:p for i,p in closed.items() if not any(keys[k]!=i and geometries[k].covers(p) for k in tree.query(p))}
+            # Interior tool paths may cross while still belonging to one outer
+            # piece. Preserve them; the ownership check below still requires
+            # every cut to fit wholly inside exactly one outer boundary.
+            if i in outer and j in outer and a.intersection(b).area>.001:raise ValueError('Cut boundaries overlap without a unique piece owner.')
     if not outer:raise ValueError('No closed piece boundary found. Open cut paths need a containing closed boundary.')
     owned={i:[] for i in outer}
     outer_keys=list(outer); boundaries=[p.buffer(.001) for p in outer.values()]
