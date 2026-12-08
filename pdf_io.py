@@ -117,6 +117,26 @@ def clipping_region(paths, rule):
     return unary_union(selected) if selected else Polygon()
 
 
+
+class DeferredClip:
+    """Keep source masks intact; build validation geometry only for cut checks.
+
+    Detailed artwork-only masks may exceed the geometry budget without making
+    their PDF paint invalid. q/Q and Form inheritance still carry this object,
+    so any cut or candidate stroke inside the mask receives the same checks.
+    """
+    def __init__(self, paths, rule):
+        self.paths = tuple(paths)
+        self.rule = rule
+        self.region = None
+
+    def buffer(self, distance):
+        if self.region is None:
+            self.region = clipping_region(self.paths, self.rule)
+            self.paths = None
+        return self.region.buffer(distance)
+
+
 def matrix(a, b):
     """a after b; PDF matrices map column vectors."""
     A, B, C, D, E, F = a
@@ -525,7 +545,7 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                         if op in (b'b',b'b*'):output.append(([],b'h'))
                         op=(b'f*' if op.endswith(b'*') else b'f') if fills else b'n'
                 if pending_clip:
-                    state['clips'].append(clipping_region(paths,pending_clip));pending_clip=None
+                    state['clips'].append(DeferredClip(paths,pending_clip));pending_clip=None
                 paths=[]
                 if op==b'n' and (stroke_type or fill_type):
                     # Removed cut strokes no longer need a million inert path
