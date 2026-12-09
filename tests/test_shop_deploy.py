@@ -279,7 +279,7 @@ class ShopDeployTests(unittest.TestCase):
         self.assertNotIn('Read-Host', install)
         self.assertIn('-NonInteractive', script)
         self.assertIn('Name: "checkupdates"', script)
-        self.assertIn('Check for app updates (also set EZ_NEST_UPDATES=1)', script)
+        self.assertIn('Notify me when an app update is available (you choose when to install)', script)
         self.assertIn("Result := '0'", script)
         self.assertIn('LicenseFile=..\\LICENSE', script)
         self.assertIn('AppCopyright=Copyright (C) 2026 EZ Designs', script)

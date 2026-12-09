@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 import update_manifest
+from app_info import VERSION
 
 # Example shop preset. The operator can apply it. Nothing is connected until they save.
 DEFAULT_OUTPUT_URL = 'https://output.jeezlabs.io'
@@ -33,7 +34,7 @@ EZ_PRESET = {
     'shareHotFolder': r'\\RIP\Example RIP Input',
 }
 DEFAULT_REPO = 'ezdesigns/eznest'
-PUBLIC_DOWNLOAD_REPO = 'ezdesigns/eznest-downloads'
+PUBLIC_DOWNLOAD_REPO = DEFAULT_REPO
 RELEASE_API = f'https://api.github.com/repos/{DEFAULT_REPO}/releases?per_page=20'
 WARNING = 'Shop computers need the shop PIN before they can nest or send. Anyone on the shop LAN can Send to ONYX after that PIN. Do not share this network with guest WiFi.'
 OUTPUT_NOTE = (
@@ -174,8 +175,8 @@ def load_shop(directory):
     return {
         'onyxPc': data.get('onyxPc') is True,
         'lan': data.get('lan') is True,
-        'updates': data.get('updates') is True,
-        'channel': 'test' if data.get('channel') == 'test' else 'stable',
+        'updates': data.get('updates', getattr(sys, 'frozen', False) and sys.platform == 'win32') is True,
+        'channel': 'test' if data.get('channel', 'test' if getattr(sys, 'frozen', False) and '-' in VERSION else 'stable') == 'test' else 'stable',
         'outputNetwork': data.get('outputNetwork') is True,
         'setupComplete': data.get('setupComplete') is True,
         'setupDismissed': data.get('setupDismissed') is True,
@@ -192,14 +193,13 @@ def load_shop(directory):
 
 
 def updates_allowed(directory=None):
-    """Background update checks stay off unless the operator opts in.
+    """Installed Windows builds check releases; saved and explicit opt-outs win.
 
-    shop.json updates defaults to false. The portable shop edition needs only
-    that opt-in; other editions also require EZ_NEST_UPDATES=1. An explicit
-    EZ_NEST_UPDATES=0 disables either edition. Downloads require a signed update
-    manifest and a file hash that matches it.
+    Source/test launches stay offline by default. A notice never installs an
+    update. Automatic downloads still require a valid signed manifest.
     """
-    if os.environ.get('EZ_NEST_UPDATES', '1' if portable_edition() else '0') == '0':
+    packaged = getattr(sys, 'frozen', False) and sys.platform == 'win32'
+    if os.environ.get('EZ_NEST_UPDATES', '1' if packaged or portable_edition() else '0') == '0':
         return False
     if directory is not None and not load_shop(directory)['updates']:
         return False
@@ -806,6 +806,31 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
     return result
 
 
+def manual_preview_notice(release, current, repo):
+    """Link to an official unsigned preview; never download or execute it.
+
+    Only an absent manifest qualifies. A present but invalid signature must
+    remain an error, not silently downgrade to manual installation.
+    """
+    if repo != DEFAULT_REPO or release.get('prerelease') is not True:
+        return None
+    tag = str(release.get('tag_name') or '')
+    if not re.fullmatch(r'v?\d+\.\d+\.\d+-(?:rc|beta|alpha)\.\d+', tag):
+        return None
+    assets = {a.get('name'): a for a in release.get('assets') or [] if isinstance(a, dict)}
+    if 'update-manifest.json' in assets:
+        return None
+    base = f'https://github.com/{DEFAULT_REPO}/releases/download/{tag}/'
+    if any(assets.get(name, {}).get('browser_download_url') != base + name
+           for name in ('eznest-setup.exe', 'eznest-setup.exe.sha256')):
+        return None
+    latest = tag.lstrip('v')
+    return {'ok': True, 'current': current, 'latest': latest, 'updateAvailable': True,
+            'manualUpdate': True, 'releaseUrl': f'https://github.com/{DEFAULT_REPO}/releases/tag/{tag}',
+            'message': f'{latest} is available as a testing preview. Download it on this host PC and run the installer after everyone finishes. Windows may show an unknown-publisher warning. Your shop, saved jobs and inventory stay in place.',
+            'error': None}
+
+
 def peek_latest(directory, current, opener=None):
     """Say whether a newer release exists. This does not download the installer."""
     directory = Path(directory)
@@ -827,6 +852,9 @@ def peek_latest(directory, current, opener=None):
     if release is None:
         return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': current, 'message': 'This is the latest release.', 'error': None}
     latest = str(release['tag_name']).lstrip('vV')
+    manual = manual_preview_notice(release, current, repo)
+    if manual:
+        return manual
     try:
         asset = choose_asset(release, repo)
         name = Path(asset['name']).name

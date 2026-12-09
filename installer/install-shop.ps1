@@ -10,6 +10,7 @@ param(
   [string]$Lan = '0',
   [string]$StartAtBoot = '0',
   [string]$Updates = '0',
+  [string]$ReleaseVersion = '',
   # localsubnet, or the designer PCs' IPv4 addresses separated by commas.
   [string]$LanPeers = 'localsubnet',
   # Optional local HTTPS. Set both. The installer leaves HTTP when these are empty.
@@ -196,7 +197,7 @@ if (Test-Path -LiteralPath $shopPath) {
     onyxPc = $onyx
     lan = $lanEnabled
     updates = $updatesEnabled
-    channel = 'stable'
+    channel = $(if ($ReleaseVersion -match '-(rc|beta|alpha)\.') { 'test' } else { 'stable' })
     outputNetwork = $false
     setupComplete = $false
     printer = ''

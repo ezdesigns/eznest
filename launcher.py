@@ -64,7 +64,8 @@ def main():
             raise ValueError('Windows could not locate your local app data folder.')
         args.data_dir = Path(local) / 'eznest-local'
         args.isolated = True
-        os.environ['EZ_NEST_UPDATES'] = '0'
+        # Local use keeps OUTPUT/LAN off, but can notify about new releases.
+        # Explicit EZ_NEST_UPDATES=0 and saved opt-outs still take precedence.
         os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '0'
         os.environ['EZ_NEST_LOCAL_ID'] = hashlib.sha256(os.path.normcase(str(args.data_dir.resolve())).encode()).hexdigest()
     else:

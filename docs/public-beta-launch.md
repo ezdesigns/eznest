@@ -1,0 +1,71 @@
+# Free public testing launch — rc.11 candidate
+
+## What shops receive
+
+Ez Nest runs locally on Windows. Install it on one shop host; designers join that
+host in their browsers and share its materials. Each designer keeps their own
+job. A separate installation creates a separate local shop. No OUTPUT account
+is required to nest. OUTPUT connection and activity/capacity sharing remain
+separate opt-ins. Do not change an existing shop's data directory during an update.
+
+## Updates
+
+Code changes do not immediately change installed shops. A versioned release must
+pass tests and installer acceptance, then be published. New Windows installs
+check on startup and every six hours. Preview builds follow preview releases;
+existing saved settings and explicit environment opt-outs are preserved. The
+host can check from Settings → App updates. Designers see a notice but cannot
+install on the host.
+
+Unsigned testing previews use **Download update**. Finish active work, download
+the installer and checksum from the linked official release, verify the checksum,
+then run the installer on the same host. Do not uninstall or remove the data folder.
+Refresh designer browsers afterward. They do not reinstall or rejoin. Windows may
+show an unknown-publisher warning. The release must disclose this clearly.
+
+Protected one-click installation still requires the signed update manifest and
+trusted publisher setup. A missing manifest is never permission to execute an
+installer. A present invalid signature never falls back to manual preview mode.
+Existing rc.10 users need one manual install to receive the new notification flow.
+
+## Print Elsewhere
+
+The app opens https://output.jeezlabs.io/waitlist without sending artwork, job
+names or nesting results. The form requests shop name and email. Joining is an
+expression of interest, not a print order, payment, or consent to share inventory.
+
+**Launch blocker observed 2026-12-09:** a synthetic POST to `/api/pilot` returned
+503 (`Couldn't confirm your request`). The page alone is not evidence that the
+waitlist works. OUTPUT's deployment owner must verify migration
+`supabase/migrations/0027_pilot_inquiries.sql`, function
+`public.pilot_inquiry_submit(jsonb)` and its service-role execute grant, and the
+server's SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY configuration. Never copy secret
+values into a chat or log. Check deployment logs privately for the exact failure.
+After correction, submit a clearly labeled synthetic shop with a non-deliverable
+example.invalid email, require HTTP 201 and the same UUID reference, retry the
+same submission to verify idempotency, and verify the browser success message.
+No customer data is needed.
+
+## Release gates
+
+- [x] Combine tested shop import and loading fixes (#109, #111, #118) with main's mask fix (#119).
+- [x] Focused update/startup/signature tests: 64 passed before version bump.
+- [ ] Full candidate CI and disposable Windows install/update/uninstall acceptance.
+- [ ] Published rc.11 assets and independently checked final SHA256.
+- [ ] Unsigned rc.11 exception approved, or trusted Windows signing ready.
+- [ ] OUTPUT waitlist returns persisted success in production.
+- [ ] Landing deployed with the actual published version and verified download links.
+- [ ] Existing shop upgrade preserves members, drafts and inventory.
+
+The repository's `docs/automatic-release.md` currently allows unsigned rc.9 and
+rc.10 only. This candidate does not extend that exception or bypass either
+platform's release gate. Mac retains its separate signed/notarized acceptance
+requirements; Windows testing does not certify Mac compatibility.
+
+## Honest testing scope
+
+Start with a copy of a real job. Review piece count, dimensions, existing bleed,
+and cut names/colors in the exported PDF and the shop's RIP before printing.
+ONYX on the separate shop PC and physical cutting have not been certified by this
+launch preparation. Feedback should contain the version and error text; customer
+files stay private. Do not present illustrated savings as measured results.

@@ -1,1 +1,5 @@
-{"app":"eznest","version":"1.0.0-rc.10","channel":"Shop release candidate"}
+{
+  "app": "eznest",
+  "version": "1.0.0-rc.11",
+  "channel": "Free public testing preview"
+}
