@@ -133,7 +133,13 @@ try {
   $version = (Get-Content (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
   Assert (Wait-ShopHealthy $version (Join-Path $app 'eznest.exe') 120) 'Installed server did not start as eznest-svc.'
   $savedShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
-  Assert (-not $savedShop.lan -and -not $savedShop.outputNetwork -and -not $savedShop.updates) 'Installed defaults differ from selected options.'
+  Assert (-not $savedShop.lan -and -not $savedShop.outputNetwork -and $savedShop.updates) 'Fresh setup must enable release notices, not sharing.'
+  $expectedChannel = if ($version -match '-(rc|beta|alpha)\.') { 'test' } else { 'stable' }
+  Assert ($savedShop.channel -eq $expectedChannel) 'Release notices must follow the installed release channel.'
+  # An operator can opt out. The maintenance install below must preserve it.
+  $savedShop.updates = $false
+  $savedShop.channel = 'stable'
+  Write-LockedFile $shopFile ($savedShop | ConvertTo-Json)
   $listeners = Get-NetTCPConnection -LocalPort 8765 -State Listen
   Assert (@($listeners | Where-Object LocalAddress -ne '127.0.0.1').Count -eq 0) 'Server opened a non-loopback listener.'
   $page = Invoke-WebRequest 'http://127.0.0.1:8765/web'
