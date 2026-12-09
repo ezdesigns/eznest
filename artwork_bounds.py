@@ -295,7 +295,7 @@ def preserve_artwork(clean, meta):
                     pieces.append(piece)
             finally:
                 page.close()
-    warnings = [w for w in meta.get('warnings',[]) if 'duplicate cut' in w or 'guide line' in w]
+    warnings = [w for w in meta.get('warnings',[]) if 'duplicate cut' in w or 'guide line' in w or 'cut-like spot names' in w]
     prepared = [p for p in pieces if 'sourceObjectIds' in p]
     if prepared:
         warnings.append(f'{len(prepared)} pieces prepared from original artwork groups. All artwork, bleed and retained cut paths are unchanged.')
