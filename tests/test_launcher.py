@@ -43,7 +43,7 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(os.environ['EZ_NEST_HOST'], '127.0.0.1')
                 self.assertEqual(os.environ['EZ_NEST_LAN'], '0')
                 self.assertEqual(os.environ['EZ_NEST_OUTPUT_UPLOADS'], '0')
-                self.assertEqual(os.environ['EZ_NEST_UPDATES'], '0')
+                self.assertEqual(os.environ['EZ_NEST_UPDATES'], '1')
                 serve.assert_called_once()
             finally:
                 server.HOST, server.LAN, server.PORT = saved

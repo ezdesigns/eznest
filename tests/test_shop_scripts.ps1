@@ -50,6 +50,11 @@ function Grant-BatchLogon([string]$Account) { $global:eznestTestCalls.Add("batch
     $shop = Get-Content (Join-Path $sandbox 'shop.json') -Raw | ConvertFrom-Json
     Assert (-not $shop.lan -and -not $shop.outputNetwork) 'Network defaults must be off.'
     Assert ($shop.updates -eq $false) 'Update checks default off.'
+    $freshBeta = Join-Path $sandbox 'fresh-beta'
+    & $installer -DataDir $freshBeta -App (Join-Path $sandbox 'eznest.exe') -StartAtBoot 1 -Updates 1 -ReleaseVersion '1.0.0-rc.11'
+    $betaShop = Get-Content (Join-Path $freshBeta 'shop.json') -Raw | ConvertFrom-Json
+    Assert ($betaShop.updates -and $betaShop.channel -eq 'test') 'New beta service hosts must receive preview notices.'
+    Assert (-not $betaShop.lan -and -not $betaShop.outputNetwork) 'Release notices must not enable network or OUTPUT sharing.'
     Assert ($global:eznestTestCalls.Contains('account eznest-svc')) 'The limited service account must be used.'
     $task = $global:eznestTestCalls | Where-Object { $_ -match '^register ' }
     Assert ($task -match 'register eznest-svc Limited') 'Boot task must run with limited rights.'

@@ -47,7 +47,6 @@ Name: "startatlogin"; Description: "Start Ez Nest when I sign in to Windows"; Gr
 Name: "startatboot"; Description: "Start eznest when Windows starts (shared shop host)"; GroupDescription: "Optional shop server; leave off for local use:"; Flags: unchecked
 Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescription: "Shop server:"; Flags: unchecked
 Name: "onyxpc"; Description: "This PC runs ONYX"; GroupDescription: "Shop server:"; Flags: unchecked
-Name: "checkupdates"; Description: "Check for app updates (also set EZ_NEST_UPDATES=1)"; GroupDescription: "Shop server:"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json"
@@ -101,7 +100,8 @@ end;
 
 function UpdatesFlag(Param: String): String;
 begin
-  if WizardIsTaskSelected('checkupdates') then Result := '1' else Result := '0';
+  { Only fresh shop setup calls this. Upgrades preserve the saved choice. }
+  Result := '1';
 end;
 
 function IsUpgrade: Boolean;
@@ -154,9 +154,9 @@ function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if (CurPageID = wpSelectTasks) and IsFreshInstall and LocalMode and
-      (WizardIsTaskSelected('lan') or WizardIsTaskSelected('onyxpc') or WizardIsTaskSelected('checkupdates')) then
+      (WizardIsTaskSelected('lan') or WizardIsTaskSelected('onyxpc')) then
   begin
-    MsgBox('Local use keeps shop network, ONYX setup, and automatic updates off. Clear those options, or select Start eznest when Windows starts to set up a shop host.', mbInformation, MB_OK);
+    MsgBox('Local use keeps shop network and ONYX setup off. Update notices can be changed in Settings. Clear those options, or select Start eznest when Windows starts to set up a shop host.', mbInformation, MB_OK);
     Result := False;
   end;
 end;
@@ -215,7 +215,7 @@ begin
     Arguments := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\install-shop.ps1') +
       '" -DataDir "' + ExpandConstant('{commonappdata}\eznest') + '" -App "' +
       ExpandConstant('{app}\eznest.exe') + '" -OnyxPc ' + OnyxFlag('') +
-      ' -Lan ' + LanFlag('') + ' -StartAtBoot ' + BootFlag('') + ' -Updates ' + UpdatesFlag('');
+      ' -Lan ' + LanFlag('') + ' -StartAtBoot ' + BootFlag('') + ' -Updates ' + UpdatesFlag('') + ' -ReleaseVersion {#MyAppVersion}';
     if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Arguments, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
       RaiseException('Windows could not start shop setup. Contact your shop administrator before using eznest.');

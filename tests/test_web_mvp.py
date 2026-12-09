@@ -2092,7 +2092,7 @@ class WebMvpTests(unittest.TestCase):
             browser = launch_browser(playwright)
             page = browser.new_context(viewport={'width': 1280, 'height': 900}).new_page()
             try:
-                page.route('**/api/update', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                page.route('**/api/update*', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps({
                     'ok': True, 'current': '1.0.0-rc.1', 'latest': '1.0.0-rc.1', 'updated': False, 'message': 'This is the latest release.'
                 })))
                 page.goto(self.url() + '/web', wait_until='domcontentloaded')

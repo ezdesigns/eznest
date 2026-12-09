@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.0.0-rc.11
+
+- New Windows installations check for updates automatically. Preview installations follow preview releases; saved channel choices and opt-outs are preserved.
+- Show a host-only download link for official unsigned previews with matching installer/checksum assets. A notice never starts an installation. Signed automatic-update validation is unchanged; invalid signatures are never treated as unsigned previews.
+- Designers sharing the host see the same version after the host is updated. Jobs, inventory, membership and startup choices retain their existing data locations.
+- Show prominent file-loading feedback without starting nesting automatically.
+- Recognize generic CutContour layers using the existing cut-type choice. Preserve detailed artwork masks and crossing internal cuts when one outer piece owns them. Original artwork, bleed, cut names and colors stay intact.
+- Print Elsewhere opens OUTPUT's waitlist without uploading a job. Joining expresses interest; it does not place a print order.
+
+Release candidate only: publication and live waitlist storage acceptance are tracked in docs/public-beta-launch.md.
+
 ## 1.0.0-rc.10
 
 - Owner-approved unsigned Windows testing preview for manual installation. Windows may show an unknown-publisher warning; protected one-click updates remain unavailable. Future releases still require trusted signing unless separately approved.

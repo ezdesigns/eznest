@@ -44,9 +44,9 @@ class ShopHostUpdateTests(unittest.TestCase):
              patch.dict(os.environ, {'EZ_NEST_GITHUB_TOKEN': 'synthetic-do-not-send', 'EZ_NEST_GITHUB_REPO': 'other/repo'}):
             self.assertEqual(shop_deploy.github_token(None), '')
             credential.assert_not_called()
-            self.assertEqual(shop_deploy.github_repo(), 'ezdesigns/eznest-downloads')
-            self.assertIn('/ezdesigns/eznest-downloads/', shop_deploy.release_api())
-            exe = {'name': 'eznest-setup.exe', 'browser_download_url': 'https://github.com/ezdesigns/eznest-downloads/releases/download/v2/eznest-setup.exe'}
+            self.assertEqual(shop_deploy.github_repo(), 'ezdesigns/eznest')
+            self.assertIn('/ezdesigns/eznest/', shop_deploy.release_api())
+            exe = {'name': 'eznest-setup.exe', 'browser_download_url': 'https://github.com/ezdesigns/eznest/releases/download/v2/eznest-setup.exe'}
             with self.assertRaises(ValueError):
                 shop_deploy.choose_asset({'assets': [exe]}, shop_deploy.PUBLIC_DOWNLOAD_REPO)
 
@@ -65,7 +65,7 @@ class ShopHostUpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(shop_deploy, 'portable_edition', return_value=True), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
              patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
             shop_deploy.save_shop(temp, False, False, updates=True)
-            url = 'https://github.com/ezdesigns/eznest-downloads/releases/download/v2.0.0/' + ASSET
+            url = 'https://github.com/ezdesigns/eznest/releases/download/v2.0.0/' + ASSET
             payload = b'synthetic ZIP download'
             manifest_url, manifest_asset = update_manifest_support.manifest_release_asset(url)
             document = update_manifest_support.signed_document(payload, '2.0.0', ASSET)

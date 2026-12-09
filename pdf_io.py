@@ -336,6 +336,7 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
     from shapely.geometry import LineString
     from cut_mapping import classify
     paths_found=[]; budget=[0]; removed=[0]; mask_bounds={}
+    cut_spot_artwork=[]
     source_colors={}; source_keys={}
     candidate_serial = [len(candidates) if candidates is not None else 0]
 
@@ -509,7 +510,16 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                         raise ValueError('Registration paint conflicts with cutting or clipping. Separate it in the source.')
                     removed[0]+=1;op=b'n'
                 else:
-                    if fill_type:raise ValueError('Cut layers/colors must contain vector strokes, not filled shapes.')
+                    if fill_type:
+                        # A clipped print fill can reuse a cut-like spot name.
+                        # Keep its exact paint only after proving below that its
+                        # mask owns an independent, unambiguous stroked piece.
+                        if (allow_mixed_artwork and not strokes and not pending_clip
+                                and state['fill'] and any(isinstance(c, DeferredClip) for c in state['clips'])):
+                            cut_spot_artwork.append((fill_type, state['fill'], list(state['clips'])))
+                            fill_type=None
+                        else:
+                            raise ValueError('Cut layers/colors must contain vector strokes, not filled shapes.')
                     if stroke_type:
                         if state['dashed'] and fills:raise ValueError('Dashed cuts combined with filled artwork need review in the source. Separate guides from artwork first.')
                         if pending_clip:raise ValueError('A cut stroke also changes the clipping path. Separate the cut from artwork clipping.')
@@ -607,6 +617,32 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
         return output.get_data(),resources
 
     body,resources=visit(page.get_contents(),page['/Resources'])
+    for operation, spot, clips in cut_spot_artwork:
+        error = 'Cut layers/colors must contain vector strokes, not filled shapes.'
+        # Do not reinterpret a spot used for both filled and stroked cuts.
+        if any(p['sourceSpot'] == spot for p in paths_found):
+            raise ValueError(error)
+        region = clips[0].buffer(0)
+        for clip in clips[1:]:
+            region = region.intersection(clip.buffer(0))
+        visible = region.buffer(.001)
+        owned = []
+        for path in paths_found:
+            pts = path['pdfPoints']
+            line = LineString(pts + [pts[0]] if path['closed'] else pts)
+            if not visible.intersects(line):
+                continue
+            if not visible.covers(line):
+                raise ValueError(error)
+            owned.append((path, Polygon(pts) if path['boundary'] else line))
+        owners = [path for path, shape in owned if path['boundary']
+                  and path['operation'] == operation and shape.is_valid
+                  and all(shape.buffer(.001).covers(other) for _, other in owned)]
+        if len(owners) != 1:
+            raise ValueError(error)
+    if cut_spot_artwork and preparation is not None:
+        preparation['cutSpotArtwork'] = preparation.get('cutSpotArtwork', 0) + len(cut_spot_artwork)
+
     spaces=DictionaryObject(resources.get('/ColorSpace',DictionaryObject()).get_object())
     spaces.update(source_colors);resources[NameObject('/ColorSpace')]=spaces
     stream=DecodedStreamObject();stream.set_data(body)
@@ -702,13 +738,16 @@ def group_paths(paths):
             if i < j and open_paths[i].equals(open_paths[j]):
                 raise ValueError('Duplicate/coincident open cuts need review in the source.')
     keys=list(closed); geometries=list(closed.values()); tree=STRtree(geometries)
+    outer={i:p for i,p in closed.items() if not any(keys[k]!=i and geometries[k].covers(p) for k in tree.query(p))}
     for i,a in closed.items():
         for position in tree.query(a):
             j=keys[position]; b=closed[j]
             if j<=i:continue
             if a.equals(b):raise ValueError('Duplicate/coincident cut boundaries need review in the source.')
-            if a.intersection(b).area>.001 and not a.covers(b) and not b.covers(a):raise ValueError('Cut boundaries overlap without a unique piece owner.')
-    outer={i:p for i,p in closed.items() if not any(keys[k]!=i and geometries[k].covers(p) for k in tree.query(p))}
+            # Interior tool paths may cross while still belonging to one outer
+            # piece. Preserve them; the ownership check below still requires
+            # every cut to fit wholly inside exactly one outer boundary.
+            if i in outer and j in outer and a.intersection(b).area>.001:raise ValueError('Cut boundaries overlap without a unique piece owner.')
     if not outer:raise ValueError('No closed piece boundary found. Open cut paths need a containing closed boundary.')
     owned={i:[] for i in outer}
     outer_keys=list(outer); boundaries=[p.buffer(.001) for p in outer.values()]
@@ -917,6 +956,7 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
     if excluded:warnings.append(f'{len(excluded)} dashed guide line(s) excluded after operator review. Original artwork and remaining cuts are unchanged.')
     if duplicate_cuts:warnings.append(f'{duplicate_cuts} identical duplicate cut outline(s) removed from the working copy. Original artwork and retained cuts are unchanged.')
     if preparation.get('mixedLayerArtwork'):warnings.append('Printed artwork found on cut layers was preserved as artwork; existing vector cuts were kept separately.')
+    if preparation.get('cutSpotArtwork'):warnings.append(f"{preparation['cutSpotArtwork']} clipped fill(s) using cut-like spot names were preserved as printed artwork; their separate original cut strokes were kept unchanged.")
     return buf.getvalue(),{'modelVersion':2,'pieces':pieces,'bleedMm':bleed_mm,'cutSpot':cut_spot,'cutMapping':mapping,
                           'registrationPaintRemoved':registration_removed,'preparedDuplicateCuts':duplicate_cuts,'excludedGuideIds':excluded,'reviewedCutOutlines':cut_approval,'imagePaintBounds':image_bounds,'warnings':warnings,'pages':len(reader.pages)}
 

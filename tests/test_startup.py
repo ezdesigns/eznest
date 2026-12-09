@@ -65,7 +65,10 @@ class StartupScreenTests(unittest.TestCase):
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     self.state_requested.clear(); self.state_release.clear()
-                    page.goto(self.fixture.url() + '/?view=' + mode + '&startup=1')
+                    # Inspect the startup gate as soon as the document is mounted.
+                    # Waiting for load also waits for media and can outlast the
+                    # intentionally held workspace request on a busy runner.
+                    page.goto(self.fixture.url() + '/?view=' + mode + '&startup=1', wait_until='domcontentloaded')
                     expect(page.locator('#app-startup')).to_be_visible()
                     self.assertNotIn('startup=', page.url)
                     self.assertIn('view=' + mode, page.url)

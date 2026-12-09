@@ -142,6 +142,7 @@ function status(message, failed) {
   const el = $('status');
   el.textContent = message || '';
   el.classList.toggle('error', !!failed);
+  if (importing && !failed) $('import-detail').textContent = message || 'Preparing artwork and cut lines…';
 }
 
 function prefs() {
@@ -927,6 +928,12 @@ function applySetsToFiles() {
 }
 
 function renderActions() {
+  $('import-overlay').hidden = !importing;
+  $('drop').setAttribute('aria-busy', String(importing));
+  if (!importing) {
+    $('import-filename').textContent = '';
+    $('import-detail').textContent = 'Preparing artwork and cut lines…';
+  }
   document.body.dataset.saving = String(saving);
   $('confirm').setAttribute('aria-busy', String(saving));
   if (saving) $('confirm-send').textContent = choosingSaveLocation ? 'Choose a save location…' : 'Preparing file…';
@@ -2515,6 +2522,7 @@ async function importPdf(file, operation) {
 }
 
 async function readEntry(file) {
+  $('import-filename').textContent = file.name;
   const pdf = /\.(pdf|ai)$/i.test(file.name);
   if (!pdf && !/\.svg$/i.test(file.name)) throw Error(file.name + ' is not SVG, PDF, or PDF-compatible AI.');
   if (!pdf && file.size > 8_000_000) throw Error(file.name + ' is too large for the SVG reader. Export it as a PDF to import large artwork.');
@@ -2566,6 +2574,7 @@ async function importFiles(fileList, replace) {
   try {
     await flushDraft();
     for (const file of files) {
+      status(files.length > 1 ? `Loading file ${entries.length + 1} of ${files.length}…` : 'Preparing artwork and cut lines…');
       try { entries.push(await readEntry(file)); }
       catch (error) {
         if (!error.importCancelled) error.message = file.name + ': ' + error.message + (files.length > 1 ? ' No files from this selection were added.' : '');
@@ -2575,6 +2584,7 @@ async function importFiles(fileList, replace) {
     // Commit the new draft before replacing the visible job. A failed save or
     // import keeps the previous draft and layout intact.
     draftNotice('Saving…');
+    status('Saving your job…');
     await persistDraft(draftSnapshot(replace ? entries : [...kits, ...entries, ...stickers], replace ? {sets:'1'} : {}, replace ? null : illustratorHandoff));
   } catch (error) {
     draftNotice(kits.length ? 'Previous job kept' : '');
@@ -3353,6 +3363,12 @@ function showUpdate(info) {
   $('update-cancel').hidden = !info?.queued || !info?.localPC;
   $('update').disabled = !!info?.queued || !!info?.busy || updateInFlight || info?.localPC === false;
   const note = $('update-note');
+  const manual = !!info?.manualUpdate && /^https:\/\/github\.com\/ezdesigns\/eznest\/releases\/tag\/v?\d+\.\d+\.\d+-(rc|beta|alpha)\.\d+$/.test(info.releaseUrl || '');
+  const releaseLink = $('update-release');
+  releaseLink.hidden = !manual || !info?.localPC;
+  releaseLink.href = manual ? info.releaseUrl : '#';
+  $('update').hidden = manual || !$('updates').checked;
+  if (manual) releaseLink.textContent = 'Download ' + info.latest;
   $('update').textContent = info?.managedSupported && info?.staged ? 'Install when finished' : info?.applyOnRestart ? 'Install now' : 'Check for update';
   if (info?.updateAvailable && !info.staged) $('update').textContent = 'Download ' + info.latest;
   if (info?.platform === 'macos' && info?.staged) $('update').textContent = 'Open Mac installer';
@@ -3362,7 +3378,7 @@ function showUpdate(info) {
   const notice = $('shop-update-notice');
   const action = $('shop-update-action');
   notice.hidden = !(shopVersionChanged || updateWasQueued || info?.rollback || info?.updateAvailable || info?.staged);
-  action.hidden = !shopVersionChanged && (!info?.localPC || (!info?.portableSupported && !info?.managedSupported));
+  action.hidden = !shopVersionChanged && (!info?.localPC || (!info?.portableSupported && !info?.managedSupported && !manual));
   action.disabled = !shopVersionChanged && $('update').disabled;
   action.textContent = shopVersionChanged ? 'Refresh app' : 'View update';
   action.title = 'Save your work, then update from this shop host. Everyone using its address gets the new version.';
@@ -3404,8 +3420,12 @@ async function refreshUpdate(remote) {
     $('notes-body').textContent = parts.map(entry => entry.body || '').filter(Boolean).join('\n\n');
   } catch { /* What's new stays empty if the changelog is missing. */ }
   try {
-    receiveUpdate(await (await fetch(remote ? '/api/update?refresh=1' : '/api/update')).json());
-  } catch { /* The gear still has Update. */ }
+    const info = await fetchJson(remote ? '/api/update?refresh=1' : '/api/update', 30000);
+    receiveUpdate(info);
+    if (remote) status(info.message || (info.updateAvailable ? 'An update is available.' : 'You have the latest release.'), !!info.error);
+  } catch (error) {
+    if (remote) status(error.message || 'Could not check for updates. Try again.', true);
+  }
 }
 
 async function refreshActivity() {
@@ -3674,8 +3694,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   $('update').addEventListener('click', async () => {
-    if (updateInFlight || updateInfo.localPC === false) return;
-    if (updateInfo.portableSupported && !updateInfo.staged && !updateInfo.updateAvailable) {
+    if (updateInFlight || updateInfo.localPC === false || updateInfo.manualUpdate) return;
+    if (!updateInfo.staged && !updateInfo.updateAvailable) {
       updateInFlight = true;
       showUpdate(updateInfo);
       try { await refreshUpdate(true); }
