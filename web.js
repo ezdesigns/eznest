@@ -3367,7 +3367,7 @@ function showUpdate(info) {
   const releaseLink = $('update-release');
   releaseLink.hidden = !manual || !info?.localPC;
   releaseLink.href = manual ? info.releaseUrl : '#';
-  $('update').hidden = manual;
+  $('update').hidden = manual || !$('updates').checked;
   if (manual) releaseLink.textContent = 'Download ' + info.latest;
   $('update').textContent = info?.managedSupported && info?.staged ? 'Install when finished' : info?.applyOnRestart ? 'Install now' : 'Check for update';
   if (info?.updateAvailable && !info.staged) $('update').textContent = 'Download ' + info.latest;
@@ -3420,8 +3420,12 @@ async function refreshUpdate(remote) {
     $('notes-body').textContent = parts.map(entry => entry.body || '').filter(Boolean).join('\n\n');
   } catch { /* What's new stays empty if the changelog is missing. */ }
   try {
-    receiveUpdate(await (await fetch(remote ? '/api/update?refresh=1' : '/api/update')).json());
-  } catch { /* The gear still has Update. */ }
+    const info = await fetchJson(remote ? '/api/update?refresh=1' : '/api/update', 30000);
+    receiveUpdate(info);
+    if (remote) status(info.message || (info.updateAvailable ? 'An update is available.' : 'You have the latest release.'), !!info.error);
+  } catch (error) {
+    if (remote) status(error.message || 'Could not check for updates. Try again.', true);
+  }
 }
 
 async function refreshActivity() {

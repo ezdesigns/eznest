@@ -4,8 +4,8 @@
   function defaults(){
     const rules=[];
     for(const [operation,layers,spots] of [
-      ['thru',['Thru-cut','thru-cut','LNThru-cut'],['CutContour_Thru-cut','CutContourThruCut']],
-      ['kiss',['Kiss-cut','kiss-cut','LNKiss-cut','CutContour_Kiss-cut'],['CutContour_Kiss-cut','CutContourKissCut']],
+      ['thru',['Thru-cut','thru-cut','LNThru-cut'],['CutContour_Thru-cut','CutContourThruCut','Thru-cut','thru-cut','LNThru-cut']],
+      ['kiss',['Kiss-cut','kiss-cut','LNKiss-cut','CutContour_Kiss-cut'],['CutContour_Kiss-cut','CutContourKissCut','Kiss-cut','kiss-cut','LNKiss-cut']],
       ['regmark',['Regmark','LNRegmark'],['Regmark','LNRegmark']]]){
       for(const [source,names] of [['layer',layers],['spot',spots]])for(const name of names)rules.push({source,match:'exact',name,operation});
     }

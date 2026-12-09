@@ -5,8 +5,8 @@ OPERATIONS = ('thru', 'kiss', 'contour')
 def defaults():
     rules=[]
     for operation, layers, spots in (
-        ('thru',['Thru-cut','thru-cut','LNThru-cut'],['CutContour_Thru-cut','CutContourThruCut']),
-        ('kiss',['Kiss-cut','kiss-cut','LNKiss-cut','CutContour_Kiss-cut'],['CutContour_Kiss-cut','CutContourKissCut']),
+        ('thru',['Thru-cut','thru-cut','LNThru-cut'],['CutContour_Thru-cut','CutContourThruCut','Thru-cut','thru-cut','LNThru-cut']),
+        ('kiss',['Kiss-cut','kiss-cut','LNKiss-cut','CutContour_Kiss-cut'],['CutContour_Kiss-cut','CutContourKissCut','Kiss-cut','kiss-cut','LNKiss-cut']),
         ('regmark',['Regmark','LNRegmark'],['Regmark','LNRegmark'])):
         for field, names in [('layer',layers),('spot',spots)]:
             rules.extend({'source':field,'match':'exact','name':name,'operation':operation} for name in names)

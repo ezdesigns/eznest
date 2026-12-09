@@ -1,4 +1,4 @@
-# Free public testing launch — rc.11 candidate
+# Free public testing launch â€” rc.11 candidate
 
 ## What shops receive
 
@@ -14,7 +14,7 @@ Code changes do not immediately change installed shops. A versioned release must
 pass tests and installer acceptance, then be published. New Windows installs
 check on startup and every six hours. Preview builds follow preview releases;
 existing saved settings and explicit environment opt-outs are preserved. The
-host can check from Settings → App updates. Designers see a notice but cannot
+host can check from Settings â†’ App updates. Designers see a notice but cannot
 install on the host.
 
 Unsigned testing previews use **Download update**. Finish active work, download
@@ -52,14 +52,14 @@ No customer data is needed.
 - [x] Focused update/startup/signature tests: 64 passed before version bump.
 - [ ] Full candidate CI and disposable Windows install/update/uninstall acceptance.
 - [ ] Published rc.11 assets and independently checked final SHA256.
-- [ ] Unsigned rc.11 exception approved, or trusted Windows signing ready.
+- [x] Owner approved unsigned rc.11 testing preview on 2026-12-09; manual installation only.
 - [ ] OUTPUT waitlist returns persisted success in production.
 - [ ] Landing deployed with the actual published version and verified download links.
 - [ ] Existing shop upgrade preserves members, drafts and inventory.
 
-The repository's `docs/automatic-release.md` currently allows unsigned rc.9 and
-rc.10 only. This candidate does not extend that exception or bypass either
-platform's release gate. Mac retains its separate signed/notarized acceptance
+The repository's `docs/automatic-release.md` allows the specifically approved
+unsigned rc.9, rc.10 and rc.11 previews. Future versions still require trusted
+signing; neither platform's remaining release gates are bypassed. Mac retains its separate signed/notarized acceptance
 requirements; Windows testing does not certify Mac compatibility.
 
 ## Honest testing scope
