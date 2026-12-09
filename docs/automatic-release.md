@@ -57,8 +57,8 @@ repository, according to the repository's existing protection policy):
 | --- | --- |
 | `MACOS_CERTIFICATE_BASE64` | Base64 P12 containing the Application and Installer signing identities |
 | `MACOS_CERTIFICATE_PASSWORD` | P12 import password |
-| `MACOS_APP_IDENTITY` | Full `Developer ID Application: â€¦ (JC6858UYM9)` identity |
-| `MACOS_INSTALLER_IDENTITY` | Full `Developer ID Installer: â€¦ (JC6858UYM9)` identity |
+| `MACOS_APP_IDENTITY` | Full `Developer ID Application: … (JC6858UYM9)` identity |
+| `MACOS_INSTALLER_IDENTITY` | Full `Developer ID Installer: … (JC6858UYM9)` identity |
 | `MACOS_NOTARY_KEY_BASE64` | Base64 App Store Connect notarization API `.p8` key |
 | `MACOS_NOTARY_KEY_ID` | Notarization API key ID |
 | `MACOS_NOTARY_ISSUER_ID` | Notarization API issuer UUID |

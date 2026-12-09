@@ -1,4 +1,4 @@
-# Free public testing launch â€” rc.11 candidate
+# Free public testing launch — rc.11 candidate
 
 ## What shops receive
 
@@ -14,7 +14,7 @@ Code changes do not immediately change installed shops. A versioned release must
 pass tests and installer acceptance, then be published. New Windows installs
 check on startup and every six hours. Preview builds follow preview releases;
 existing saved settings and explicit environment opt-outs are preserved. The
-host can check from Settings â†’ App updates. Designers see a notice but cannot
+host can check from Settings → App updates. Designers see a notice but cannot
 install on the host.
 
 Unsigned testing previews use **Download update**. Finish active work, download
@@ -55,7 +55,7 @@ No customer data is needed.
 - [x] Owner approved unsigned rc.11 testing preview on 2026-12-09; manual installation only.
 - [ ] OUTPUT waitlist returns persisted success in production.
 - [ ] Landing deployed with the actual published version and verified download links.
-- [ ] Existing shop upgrade preserves members, drafts and inventory.
+- [x] Installer maintenance acceptance preserves members, drafts and inventory. The isolated Nest 693 hotfix was applied to the live shop without moving its data folder.
 
 The repository's `docs/automatic-release.md` allows the specifically approved
 unsigned rc.9, rc.10 and rc.11 previews. Future versions still require trusted
@@ -69,3 +69,14 @@ and cut names/colors in the exported PDF and the shop's RIP before printing.
 ONYX on the separate shop PC and physical cutting have not been certified by this
 launch preparation. Feedback should contain the version and error text; customer
 files stay private. Do not present illustrated savings as measured results.
+
+## Nest 693 shop hotfix verification
+
+The exact local PDF imports as 31 pieces with 33 original cut paths. Four clipped
+print fills reuse a cut-like spot name; preparation keeps their paint only after
+proving an independent cut owner. Forty focused regression tests and the packaged
+Windows import passed. The test nest/export used a 51.5-inch width and 34.68-inch
+length, with all cut names, operations, tints and path lengths retained. The source
+hash is unchanged. Two print-only pieces and one pre-existing crossing cut pair
+remain review items. The exported PDF renders in Poppler; Illustrator and ONYX
+were not exercised for this hotfix. Do not claim print/cut certification.
