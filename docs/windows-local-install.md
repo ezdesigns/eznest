@@ -7,8 +7,9 @@ if automatic startup is not wanted. Windows Settings > Apps > Startup can also
 disable it later. This is sign-in startup, not a service that runs before login.
 
 The normal shortcut runs `--local-only`, resolves `%LOCALAPPDATA%\eznest-local`
-as the signed-in user, binds loopback, and disables OUTPUT uploads and update
-checks. It does not configure service accounts, scheduled tasks, firewall rules, ONYX,
+as the signed-in user, binds loopback, and disables OUTPUT uploads. New Windows
+installs check for release notices by default; saved opt-outs and EZ_NEST_UPDATES=0
+remain respected. Notices never install an update automatically. It does not configure service accounts, scheduled tasks, firewall rules, ONYX,
 or the existing `%ProgramData%\eznest` folder. Connecting to OUTPUT is optional.
 
 Local mode is remembered across installer updates. Existing successful shop-host

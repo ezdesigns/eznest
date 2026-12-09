@@ -1,19 +1,21 @@
 # One host, one shop update
 
-The user-mode Windows host checks a fixed public downloads repository. The source
-remains private. Designers use the host's address in a browser and do not need
+Windows hosts check the public `ezdesigns/eznest` releases. The source repository
+is now public; a separate downloads-only repository is not required. Designers use the host's address in a browser and do not need
 GitHub access or their own app installation. Separately installed hosts update
 separately; this does not synchronize independent inventories.
 
 ## Operator experience
 
-1. Update checks stay off until the host enables **Settings > App updates**.
-   Once enabled, portable installations check at startup and every six hours.
+1. New installed Windows hosts check at startup and every six hours.
+   Existing opt-outs stay off until the host enables **Settings > App updates**.
    An existing saved opt-out and `EZ_NEST_UPDATES=0` are respected.
 2. A notice appears at the bottom left when a newer published release is
-   available. Choose **View update** to review it in Settings, then **Update shop**
-   on the host PC after saving the current print file or starting over.
-3. Ez Nest verifies the download, backs up the application, replaces its app
+   available. Choose **View update** to review it in Settings. Unsigned previews
+   offer **Download update**: finish active work, verify the published checksum,
+   and run the normal installer on that host without uninstalling or changing
+   its data folder. Signed portable releases can offer **Update shop** instead.
+3. For a verified signed portable update, Ez Nest backs up the application, replaces its app
    files and restarts on the same port with the same data folder and network mode.
    The previous application is restored if the replacement cannot start.
 4. Connected browsers reload when idle. A browser with a file, an open dialog or
@@ -27,9 +29,10 @@ the updater. The updater never consults GitHub credentials in this edition.
 
 ## Free pilot distribution
 
-Create **ezdesigns/eznest-downloads** as a public repository, initialized with a
-README only. It holds binary release assets, checksums and release notes. Do not
-copy the private source, customer artwork, shop data or credentials there.
+Use **ezdesigns/eznest** releases for binary assets, checksums and release notes.
+Never include customer artwork, shop data or credentials in release assets.
+The unsigned public-beta installer follows `docs/public-beta-launch.md`;
+protected portable updates below are a separate signed distribution path.
 
 This edition uses GitHub HTTPS. A shop update is installed only when
 `update-manifest.json` verifies with the pinned public key and the download
@@ -46,8 +49,8 @@ requirement.
 GitHub documents release downloads with no total release-size or bandwidth limit
 (individual assets must be under 2 GiB):
 <https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases>.
-Private Actions build minutes remain subject to the account's plan. Local builds
-avoid that build-minute cost. Public downloads do not require shop credentials.
+Public downloads do not require shop credentials. Check the account's current
+Actions plan before assuming a build-minute allowance.
 
 ## Release a new version
 
@@ -67,7 +70,7 @@ avoid that build-minute cost. Public downloads do not require shop credentials.
 
    Use new dedicated folders. Run required source checks as well. Do not package
    a running shop directory. The packager refuses unexpected files and shop data.
-4. Sign `update-manifest.json` for that zip (see below). In the public downloads
+4. Sign `update-manifest.json` for that zip (see below). In the application
    repository, create a draft release tagged `v` plus the exact version in
    `version.json`. Add the source commit to its notes. Upload
    `eznest-shop-windows.zip`, `eznest-shop-windows.zip.sha256`, and
