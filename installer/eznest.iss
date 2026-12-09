@@ -47,7 +47,6 @@ Name: "startatlogin"; Description: "Start Ez Nest when I sign in to Windows"; Gr
 Name: "startatboot"; Description: "Start eznest when Windows starts (shared shop host)"; GroupDescription: "Optional shop server; leave off for local use:"; Flags: unchecked
 Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescription: "Shop server:"; Flags: unchecked
 Name: "onyxpc"; Description: "This PC runs ONYX"; GroupDescription: "Shop server:"; Flags: unchecked
-Name: "checkupdates"; Description: "Notify me when an app update is available (you choose when to install)"; GroupDescription: "Shop server:"; Flags: checkedonce; Check: ServiceMode
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json"
@@ -101,7 +100,8 @@ end;
 
 function UpdatesFlag(Param: String): String;
 begin
-  if WizardIsTaskSelected('checkupdates') then Result := '1' else Result := '0';
+  { Only fresh shop setup calls this. Upgrades preserve the saved choice. }
+  Result := '1';
 end;
 
 function IsUpgrade: Boolean;
