@@ -31,7 +31,7 @@ Do the key and the signing on a computer that does not run the shop. Do not put 
 
 3. Let release automation create a **draft** and an unsigned manifest artifact. It does not publish. A published release cannot be changed, so the signed file has to be attached while the release is still a draft. Download the artifact `update-manifest-unsigned`. It names the tag, the installer SHA-256, a minimum version, and an expiry.
 
-4. Sign that file offline. You can raise `minVersion` before signing to stop shops from being offered anything older, and you can change `expiresAt`. The signature covers those fields.
+4. Sign that file offline. `minVersion` is the oldest shop version that should move to this release. It must be the same as this release or older. Shops running something older than `minVersion` are shown this update. A release whose own version is below `minVersion` is not offered. Do not set `minVersion` above this release's version: that release would reject itself. You can change `expiresAt`. The signature covers those fields. When you omit an expiry, the tool and the release artifact both use 180 days.
 
    ```text
    python tools/sign_update_manifest.py sign --private C:\secure\eznest-update.key --payload C:\secure\update-manifest-unsigned.json --out C:\secure\update-manifest.json
@@ -43,8 +43,15 @@ Do the key and the signing on a computer that does not run the shop. Do not put 
    python tools/sign_update_manifest.py verify --public C:\secure\eznest-update.pub --file C:\secure\eznest-setup.exe --manifest C:\secure\update-manifest.json
    ```
 
-6. Run the release publish job again. It publishes only when `update-manifest.json` is on the draft and the pinned key accepts it. If the file is missing or the signature fails, the release stays a draft.
+6. Run **Automatic dual-platform release** again with **Run workflow**, and enter the existing tag. That dispatch publishes the draft only when `update-manifest.json` is already attached and the pinned key accepts it. It does not create a tag. If the file is missing or the signature fails, the release stays a draft.
 
-7. Give release automation a dedicated GitHub App, and make that App the bypass actor for tag ruleset `29198431`. Admins currently own `v*` tags. The App creates the draft tag. It does not receive the update-signing private key.
+7. `v*` tags are covered by ruleset `29198431`, and only an admin can bypass it. This repository's workflow token will usually be refused if it tries to create the tag. Nothing in this change edits that ruleset. Either:
+
+   - Add a dedicated release GitHub App and make that App the ruleset bypass actor. The App may create the tag. It must not receive the update-signing private key. Or
+   - An admin creates the tag before publish. The workflow attaches the release to that existing tag and, on the later dispatch, publishes the draft.
+
+   The public key in the app can stay `PLACEHOLDER` until you are ready to trust notices. Until then every manifest fails closed and no shop is offered a download.
 
 Shops that have turned on **Settings > Automatically check for updates** then see a notice for a newer release whose signed manifest matches. The checkbox is saved on the shop computer. It stays off until someone turns it on. `EZ_NEST_UPDATES=0` forces checks off.
+
+An rc.11 shop that already saved update checks on will still have them on after it installs this fix. That is safe on this build: a notice is shown only when the signed manifest checks out, and the public key is still a placeholder, so nothing is offered until you replace it.

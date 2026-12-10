@@ -838,7 +838,6 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
         checked = signed_release_manifest(release, name, latest, opener, token, repo)
         if update_manifest.below_remembered_minimum(directory, latest):
             raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
-        update_manifest.remember_minimum(directory, checked['minVersion'])
         with _open(opener, asset['browser_download_url'], token, 120, repo) as response:
             body = _read_limited(response)
     except update_manifest.UpdateRejected as error:
@@ -924,10 +923,11 @@ def peek_latest(directory, current, opener=None):
         name = Path(asset['name']).name
         if name != asset['name'] or Path(name).name != name:
             raise ValueError('The release file is not from the eznest releases.')
-        checked = signed_release_manifest(release, name, latest, opener, token, repo)
+        signed_release_manifest(release, name, latest, opener, token, repo)
+        # A shop still below the signed minimum is pushed toward this release.
+        # The floor is not saved here. Seeing a notice must not block a later fix.
         if update_manifest.below_remembered_minimum(directory, latest):
             raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
-        update_manifest.remember_minimum(directory, checked['minVersion'])
     except update_manifest.UpdateRejected as error:
         _notice_skipped(error.reason)
         return _hidden_notice(current, latest, str(error), str(error))

@@ -18,8 +18,7 @@ from pathlib import Path
 ASSET = 'update-manifest.json'
 UNSIGNED_NAME = 'update-manifest-unsigned.json'
 MAX_BYTES = 4096
-# Used when a caller does not choose an expiry. Release automation passes its own.
-FAR_EXPIRES = '2099-01-01T00:00:00Z'
+EXPIRY_DAYS = 180
 MISSING = 'This release has no update manifest. It was not installed.'
 UNCHECKED = 'This update manifest could not be checked. It was not installed.'
 SCHEMA = 'This release changes the shop database. It was not installed.'
@@ -252,7 +251,7 @@ def sign_manifest(seed, *, version, asset, sha256, schema_change, min_version=No
     if min_version is None:
         min_version = version
     if expires_at is None:
-        expires_at = FAR_EXPIRES
+        expires_at = default_expiry()
     if not isinstance(min_version, str) or not isinstance(expires_at, str):
         raise ValueError('min_version and expires_at are required.')
     body = {

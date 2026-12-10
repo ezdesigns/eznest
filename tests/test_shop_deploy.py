@@ -284,7 +284,12 @@ class ShopDeployTests(unittest.TestCase):
         self.assertIn('LicenseFile=..\\LICENSE', script)
         self.assertIn('AppCopyright=Copyright (C) 2026 EZ Designs', script)
         self.assertIn('-Updates', script)
-        self.assertIn('Excludes: "BUILD.json"', script)
+        self.assertIn('Excludes: "BUILD.json,', script)
+        self.assertIn('shop_portable_smoke.py', script)
+        self.assertNotIn('shop_portable_smoke.py', '\n'.join(build_windows.STATIC))
+        from tools.package_shop_portable import ALLOWED_ROOTS
+        self.assertNotIn('shop_portable_smoke.py', ALLOWED_ROOTS)
+        self.assertIn('frozen', (build_windows.ROOT / 'tests' / 'shop_portable_smoke.py').read_text(encoding='utf-8'))
         self.assertIn('{src}\\BUILD.json', script)
         self.assertIn('external', script)
         self.assertNotIn(r'C:\ONYX\EPSON SureColor S80600 ONYX Input', install)

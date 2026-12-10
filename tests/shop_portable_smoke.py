@@ -21,6 +21,8 @@ import update_manifest_support
 
 
 def main():
+    if getattr(sys, 'frozen', False):
+        raise SystemExit('shop_portable_smoke.py is a source rehearsal. It is not part of an installed app.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zip', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)

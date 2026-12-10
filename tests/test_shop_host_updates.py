@@ -82,7 +82,7 @@ class ShopHostUpdateTests(unittest.TestCase):
                      manifest_url: update_manifest_support.manifest_bytes(document)}
             self.assertTrue(shop_deploy.peek_latest(temp, '1.0.0', ScriptedOpener(dict(pages)))['updateAvailable'])
             self.assertFalse((Path(temp)/'updates'/'incoming').exists())
-            self.assertEqual(update_manifest.remembered_minimum(temp), '2.0.0')
+            self.assertIsNone(update_manifest.remembered_minimum(temp))
             result = shop_deploy.pull_latest(temp, '1.0.0', opener=ScriptedOpener(dict(pages)))
             self.assertTrue(result['staged'])
             self.assertFalse(installer_update.pending_state(temp)['applyOnRestart'])
