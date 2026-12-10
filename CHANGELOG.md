@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shop update notices stay off on a new Windows install. A notice is shown only for a newer release published by `github-actions[bot]` whose signed update manifest matches the installer. An unsigned preview no longer offers a download.
+
 ## 1.0.0-rc.12
 
 - Show a small completed-nest counter beneath the workspace, shared by designers using the same host. Count successful new layouts once; improvements, reloads and repeated saves do not add counts. Tracking starts with this version, without estimating older work.

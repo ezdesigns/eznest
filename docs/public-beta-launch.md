@@ -11,22 +11,23 @@ separate opt-ins. Do not change an existing shop's data directory during an upda
 ## Updates
 
 Code changes do not immediately change installed shops. A versioned release must
-pass tests and installer acceptance, then be published. New Windows installs
-check on startup and every six hours. Preview builds follow preview releases;
-existing saved settings and explicit environment opt-outs are preserved. The
-host can check from Settings → App updates. Designers see a notice but cannot
-install on the host.
+pass tests and installer acceptance, then be published. New Windows installs do
+not check for updates until the host opts in. Preview builds follow preview
+releases only after that opt-in; existing saved settings and explicit
+environment opt-outs are preserved. The host can check from Settings → App
+updates. Designers see a notice but cannot install on the host.
 
-Unsigned testing previews use **Download update**. Finish active work, download
-the installer and checksum from the linked official release, verify the checksum,
-then run the installer on the same host. Do not uninstall or remove the data folder.
-Refresh designer browsers afterward. They do not reinstall or rejoin. Windows may
-show an unknown-publisher warning. The release must disclose this clearly.
+The shop does not offer **Download update** for an unsigned preview. A notice
+appears only when the release was published by `github-actions[bot]` and
+`update-manifest.json` verifies with the pinned public key. The installer hash
+in that manifest is what the download must match. The `.sha256` file next to
+the release is not that check. A missing manifest, a bad signature, or a hash
+mismatch shows no notice. Finish active work before installing. Do not uninstall
+or remove the data folder. Refresh designer browsers afterward. They do not
+reinstall or rejoin.
 
-Protected one-click installation still requires the signed update manifest and
-trusted publisher setup. A missing manifest is never permission to execute an
-installer. A present invalid signature never falls back to manual preview mode.
-Existing rc.10 users need one manual install to receive the new notification flow.
+A missing manifest is never permission to execute an installer. A bad signature
+never falls back to a manual preview. See [Update signing](update-signing.md).
 
 ## Print Elsewhere
 

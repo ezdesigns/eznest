@@ -50,13 +50,15 @@ class ShopHostUpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 shop_deploy.choose_asset({'assets': [exe]}, shop_deploy.PUBLIC_DOWNLOAD_REPO)
 
-    def test_checkbox_enables_portable_checks_but_explicit_off_wins(self):
+    def test_portable_checks_stay_off_until_the_environment_opts_in(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(shop_deploy, 'portable_edition', return_value=True), patch.dict(os.environ):
             os.environ.pop('EZ_NEST_UPDATES', None)
             self.assertFalse(shop_deploy.updates_allowed(temp))
             shop_deploy.save_shop(temp, False, False, updates=False)
             self.assertFalse(shop_deploy.updates_allowed(temp))
             shop_deploy.save_shop(temp, False, False, updates=True)
+            self.assertFalse(shop_deploy.updates_allowed(temp))
+            os.environ['EZ_NEST_UPDATES'] = '1'
             self.assertTrue(shop_deploy.updates_allowed(temp))
             os.environ['EZ_NEST_UPDATES'] = '0'
             self.assertFalse(shop_deploy.updates_allowed(temp))
@@ -69,7 +71,7 @@ class ShopHostUpdateTests(unittest.TestCase):
             payload = b'synthetic ZIP download'
             manifest_url, manifest_asset = update_manifest_support.manifest_release_asset(url)
             document = update_manifest_support.signed_document(payload, '2.0.0', ASSET)
-            release = {'tag_name': 'v2.0.0', 'assets': [
+            release = {'tag_name': 'v2.0.0', 'author': {'login': 'github-actions[bot]'}, 'assets': [
                 {'name': ASSET, 'browser_download_url': url},
                 {'name': ASSET + '.sha256', 'browser_download_url': url + '.sha256'},
                 manifest_asset]}

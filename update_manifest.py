@@ -3,6 +3,11 @@
 PUBLIC_KEY is the pin. The matching private key is not in this repository.
 A release with no manifest, or a manifest marked as a database change, is refused.
 The download is kept only when its hash matches the signed manifest.
+
+Ed25519 is implemented here, not with the cryptography package. That package is
+not a dependency, and adding it would pull a native library into every shop
+installer. This module is sign and verify only, and tests check it against the
+RFC 8032 vectors. The private key never lives in this file.
 """
 import hashlib
 import json
@@ -15,10 +20,24 @@ MISSING = 'This release has no update manifest. It was not installed.'
 UNCHECKED = 'This update manifest could not be checked. It was not installed.'
 SCHEMA = 'This release changes the shop database. It was not installed.'
 
-# Pinned Ed25519 public key (32 bytes, hex). The private key stays offline.
-# Generate a key with tools/sign_update_manifest.py and replace this pin in a
-# reviewed change before signing a release. This pin has no private key here.
-PUBLIC_KEY = '037105ecc056dfc05e695f19b81095c2557b7633ec1a7320cac27bca93f8a5ae'
+# TODO(Ezven): Replace PLACEHOLDER with the 64-character hex Ed25519 public key
+# from the keypair you generate offline. See docs/update-signing.md.
+# Do not generate the private key in this repository or in CI, and do not commit it.
+# Until this pin is a real public key, every manifest fails closed and no download
+# notice is shown.
+PUBLIC_KEY = 'PLACEHOLDER'
+
+
+class UpdateRejected(ValueError):
+    """A release the shop must not offer or install. reason is a short log label."""
+
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _reject(message, reason):
+    raise UpdateRejected(message, reason)
 
 _P = 2 ** 255 - 19
 _L = 2 ** 252 + 27742317777372353535851937790883648493
@@ -202,42 +221,48 @@ def sign_manifest(seed, *, version, asset, sha256, schema_change):
 
 
 def confirmed_manifest(document, *, version, asset, public_key=None):
-    """Return the checked manifest, or raise ValueError with a short message."""
+    """Return the checked manifest, or raise UpdateRejected with a short message.
+
+    The signature is checked before the version, file name, or hash is trusted.
+    A bad signature is rejected even when the unsigned fields look right.
+    """
     if not isinstance(document, dict) or not isinstance(version, str) or not isinstance(asset, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     manifest = document.get('manifest')
     signature = document.get('signature')
     if not isinstance(manifest, dict) or not isinstance(signature, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     schema = manifest.get('schemaChange')
     name = manifest.get('asset')
     digest = manifest.get('sha256')
     found = manifest.get('version')
     if schema is not True and schema is not False:
-        raise ValueError(UNCHECKED)
-    if (not isinstance(name, str) or not name or name != asset or name != Path(name).name
+        _reject(UNCHECKED, 'bad signature')
+    if (not isinstance(name, str) or not name or name != Path(name).name
             or any(mark in name for mark in '/\\:')):
-        raise ValueError(UNCHECKED)
-    if not isinstance(found, str) or found != version:
-        raise ValueError(UNCHECKED)
-    if not isinstance(digest, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
+    if not isinstance(found, str) or not isinstance(digest, str):
+        _reject(UNCHECKED, 'bad signature')
     digest = digest.strip().lower()
     if len(digest) != 64 or any(character not in '0123456789abcdef' for character in digest):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     signature = signature.strip().lower()
     if len(signature) != 128 or any(character not in '0123456789abcdef' for character in signature):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     body = {'asset': name, 'schemaChange': schema, 'sha256': digest, 'version': found}
     try:
         message = canonical(body)
     except UnicodeEncodeError as error:
-        raise ValueError(UNCHECKED) from error
+        raise UpdateRejected(UNCHECKED, 'bad signature') from error
     key = PUBLIC_KEY if public_key is None else public_key
     if not verify(key, message, signature):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
+    if found != version:
+        _reject(UNCHECKED, 'tag mismatch')
+    if name != asset:
+        _reject(UNCHECKED, 'bad signature')
     if schema is True:
-        raise ValueError(SCHEMA)
+        _reject(SCHEMA, 'database change')
     return {'asset': name, 'schemaChange': False, 'sha256': digest, 'version': found, 'signature': signature}
 
 
