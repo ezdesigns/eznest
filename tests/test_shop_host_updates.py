@@ -18,6 +18,8 @@ from zipfile import ZipFile
 import installer_update
 import server
 import shop_deploy
+import update_manifest
+import update_manifest_support
 import update_manifest_support
 from tools.package_shop_portable import package, MARKER, ASSET
 from update_queue import UpdateQueue
@@ -57,7 +59,7 @@ class ShopHostUpdateTests(unittest.TestCase):
             shop_deploy.save_shop(temp, False, False, updates=False)
             self.assertFalse(shop_deploy.updates_allowed(temp))
             shop_deploy.save_shop(temp, False, False, updates=True)
-            self.assertFalse(shop_deploy.updates_allowed(temp))
+            self.assertTrue(shop_deploy.updates_allowed(temp))
             os.environ['EZ_NEST_UPDATES'] = '1'
             self.assertTrue(shop_deploy.updates_allowed(temp))
             os.environ['EZ_NEST_UPDATES'] = '0'
@@ -79,7 +81,8 @@ class ShopHostUpdateTests(unittest.TestCase):
                      url + '.sha256': (hashlib.sha256(payload).hexdigest() + '  ' + ASSET).encode(),
                      manifest_url: update_manifest_support.manifest_bytes(document)}
             self.assertTrue(shop_deploy.peek_latest(temp, '1.0.0', ScriptedOpener(dict(pages)))['updateAvailable'])
-            self.assertFalse((Path(temp)/'updates').exists())
+            self.assertFalse((Path(temp)/'updates'/'incoming').exists())
+            self.assertEqual(update_manifest.remembered_minimum(temp), '2.0.0')
             result = shop_deploy.pull_latest(temp, '1.0.0', opener=ScriptedOpener(dict(pages)))
             self.assertTrue(result['staged'])
             self.assertFalse(installer_update.pending_state(temp)['applyOnRestart'])
@@ -125,6 +128,7 @@ class ShopHostUpdateTests(unittest.TestCase):
 
     def test_real_zip_update_keeps_inventory_and_restart_address(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(shop_deploy, 'portable_edition', return_value=True), \
+             patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC), \
              patch.dict(os.environ, {'EZ_NEST_PORT': '8766', 'EZ_NEST_LAN': '1'}):
             root = Path(temp); app = root/'app'; app.mkdir(); data = root/'data'; data.mkdir()
             (app/'version.json').write_text('{"version":"1.0.0"}')
@@ -137,7 +141,8 @@ class ShopHostUpdateTests(unittest.TestCase):
                 archive.writestr('portable-update.json', json.dumps(MARKER))
                 archive.writestr('eznest.py', 'import sys, json\nfrom pathlib import Path\nPath(sys.argv[sys.argv.index("--data-dir")+1], "restart-args.json").write_text(json.dumps(sys.argv))\n' + OK)
             body = payload.getvalue()
-            installer_update.stage_file(data, '2.0.0', hashlib.sha256(body).hexdigest(), body, ASSET)
+            installer_update.stage_file(data, '2.0.0', hashlib.sha256(body).hexdigest(), body, ASSET,
+                                        manifest=update_manifest_support.stored_manifest(body, '2.0.0', ASSET))
             try:
                 self.assertTrue(installer_update.apply_and_confirm(app, data, timeout=5)['ok'])
                 args = json.loads((data/'restart-args.json').read_text())
@@ -153,10 +158,12 @@ class ShopHostUpdateTests(unittest.TestCase):
         try:
             with patch.object(server, 'UPDATE_QUEUE', UpdateQueue()), patch.object(shop_deploy, 'portable_edition', return_value=True), \
                  patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), patch.object(installer_update, 'apply_supported', return_value=True), \
+                 patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC), \
                  patch.object(installer_update, 'begin_apply', return_value={'ok': True, 'restarting': True}) as apply, \
                  patch.object(fixture.service, 'shutdown'):
                 shop_deploy.save_shop(server.WORK, False, False, updates=True)
-                installer_update.stage_file(server.WORK, '2.0.0', hashlib.sha256(b'zip').hexdigest(), b'zip', ASSET)
+                installer_update.stage_file(server.WORK, '2.0.0', hashlib.sha256(b'zip').hexdigest(), b'zip', ASSET,
+                                            manifest=update_manifest_support.stored_manifest(b'zip', '2.0.0', ASSET))
                 def post(path):
                     return json.load(urlopen(Request(fixture.url()+path, data=b'{}', headers={'X-EZ-Token': server.TOKEN}), timeout=5))
                 with patch.object(server.Handler, 'loopback_client', return_value=False):

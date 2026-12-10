@@ -192,3 +192,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/auto_release.py publish --assets release-assets
+      # The job leaves a draft until the owner attaches a signed
+      # update-manifest.json. Published releases are immutable, so the file
+      # has to be on the draft before this job publishes. A dedicated GitHub
+      # App should be the bypass actor for tag ruleset 29198431; admins own
+      # v* tags. The private signing key stays offline.
+      - name: Save the unsigned manifest for offline signing
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-manifest-unsigned
+          path: release-assets/update-manifest-unsigned.json
+          if-no-files-found: ignore

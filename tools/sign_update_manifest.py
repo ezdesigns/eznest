@@ -118,16 +118,41 @@ def write_key(private, public):
     print('Keep the private key offline. Do not commit it.')
 
 
-def write_manifest(private, release_file, version, out, schema_change):
-    _version(version)
-    release_file = _regular_file(release_file, 'Choose the release file to sign.')
-    document = update_manifest.sign_manifest(
-        _seed(private),
-        version=version,
-        asset=release_file.name,
-        sha256=_sha256(release_file),
-        schema_change=True if schema_change else False,
-    )
+def _payload_body(path):
+    candidate = _regular_file(path, 'Choose the unsigned manifest payload.')
+    try:
+        body = json.loads(candidate.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        raise ValueError('The unsigned manifest payload is not usable.') from error
+    if not isinstance(body, dict):
+        raise ValueError('The unsigned manifest payload is not usable.')
+    return body
+
+
+def write_manifest(private, release_file, version, out, schema_change, min_version, expires_at, payload):
+    if payload is not None:
+        body = _payload_body(payload)
+        document = update_manifest.sign_manifest(
+            _seed(private),
+            version=body.get('version'),
+            asset=body.get('asset'),
+            sha256=body.get('sha256'),
+            schema_change=body.get('schemaChange') is True,
+            min_version=body.get('minVersion'),
+            expires_at=body.get('expiresAt'),
+        )
+    else:
+        _version(version)
+        release_file = _regular_file(release_file, 'Choose the release file to sign.')
+        document = update_manifest.sign_manifest(
+            _seed(private),
+            version=version,
+            asset=release_file.name,
+            sha256=_sha256(release_file),
+            schema_change=True if schema_change else False,
+            min_version=min_version or version,
+            expires_at=expires_at or update_manifest.default_expiry(),
+        )
     out = Path(out)
     if out.is_symlink():
         raise ValueError('Choose a manifest path that is not a link.')
@@ -177,8 +202,11 @@ def main(argv=None):
 
     sign = commands.add_parser('sign', help='Sign an update manifest for one release file.')
     sign.add_argument('--private', required=True, type=Path)
-    sign.add_argument('--file', required=True, type=Path)
-    sign.add_argument('--version', required=True)
+    sign.add_argument('--file', type=Path)
+    sign.add_argument('--payload', type=Path, help='Unsigned manifest artifact from the release draft.')
+    sign.add_argument('--version')
+    sign.add_argument('--min-version')
+    sign.add_argument('--expires')
     sign.add_argument('--out', required=True, type=Path)
     sign.add_argument('--schema-change', action='store_true')
 
@@ -192,7 +220,10 @@ def main(argv=None):
         if args.command == 'keygen':
             write_key(args.private, args.public)
         elif args.command == 'sign':
-            write_manifest(args.private, args.file, args.version, args.out, args.schema_change)
+            if args.payload is None and (args.file is None or not args.version):
+                raise ValueError('Sign --payload from the release artifact, or pass --file and --version.')
+            write_manifest(args.private, args.file, args.version, args.out, args.schema_change,
+                           args.min_version, args.expires, args.payload)
         else:
             check_manifest(args.public, args.file, args.manifest)
     except (OSError, ValueError) as error:

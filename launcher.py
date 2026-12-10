@@ -64,8 +64,8 @@ def main():
             raise ValueError('Windows could not locate your local app data folder.')
         args.data_dir = Path(local) / 'eznest-local'
         args.isolated = True
-        # Local use keeps OUTPUT/LAN off, but can notify about new releases.
-        # Explicit EZ_NEST_UPDATES=0 and saved opt-outs still take precedence.
+        # Local use keeps OUTPUT and LAN off. Update notices stay off until
+        # Settings saves updates: true in shop.json. EZ_NEST_UPDATES=0 forces them off.
         if os.environ.get('EZ_NEST_OUTPUT_UPLOADS') != '0':
             os.environ.setdefault('EZ_NEST_COUNTER_UPLOADS', 'local-default')
         os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '0'
