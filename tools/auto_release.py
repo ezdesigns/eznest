@@ -301,8 +301,6 @@ def _checked_build_pin(github, pin, *, version, commit, installer_sha256):
 
 def resume(github, tag):
     """Publish an existing draft. Does not create a tag or a new release."""
-    if os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_REF') != 'refs/heads/main':
-        raise ReleaseError('Resume publish runs from main.')
     if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-rc\.\d+)?', tag):
         raise ReleaseError('Use an existing tag such as v1.2.3. This command does not create one.')
     commit = github.tag_commit(tag)
@@ -349,6 +347,8 @@ def main():
     if args.phase == 'resume':
         if event_name != 'workflow_dispatch':
             raise ReleaseError('Resume publish only from the manual workflow dispatch.')
+        if os.environ.get('GITHUB_REF') != 'refs/heads/main':
+            raise ReleaseError('Resume publish runs from main.')
         if not args.tag:
             raise ReleaseError('Pass --tag for the existing release tag.')
         state = resume(api, args.tag)

@@ -254,9 +254,13 @@ class PublicationTests(unittest.TestCase):
 
     def test_resume_stays_on_main_and_checks_the_build_pin(self):
         self.api.tag = COMMIT
-        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/feature'}):
+        with patch.dict(os.environ, {
+            'GITHUB_ACTIONS': 'true',
+            'GITHUB_EVENT_NAME': 'workflow_dispatch',
+            'GITHUB_REF': 'refs/heads/feature',
+        }), patch('sys.argv', ['auto_release.py', 'resume', '--tag', TAG]):
             with self.assertRaisesRegex(release.ReleaseError, 'main'):
-                release.resume(self.api, TAG)
+                release.main()
         self.assertEqual(self.api.writes, [])
         self.api.tip = OTHER
         self.api.compare_status = 'diverged'
