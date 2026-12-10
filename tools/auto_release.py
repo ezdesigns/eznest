@@ -204,6 +204,9 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
                  'Production RIP/cutting, signed upgrades/rollback, reboot/logout longevity, Intel Macs '
                  'and normal end-user uninstallation are not established by this release workflow.\n\n'
                  f'[Changelog](https://github.com/{REPO}/blob/{state["sha"]}/CHANGELOG.md)')
+        # Attaches a release to a tag an admin already created. If the tag is
+        # missing, GitHub would have to create it, and ruleset 29198431 can
+        # refuse this token. This workflow does not change that ruleset.
         release = github.request('POST', f'repos/{REPO}/releases', {
             'tag_name': tag, 'target_commitish': state['sha'], 'name': tag,
             'draft': True, 'prerelease': '-' in version, 'body': notes})
@@ -261,16 +264,62 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
     return {**state, 'reason': 'Both checked platform artifacts published.'}
 
 
+def resume(github, tag):
+    """Publish an existing draft. Does not create a tag or a new release."""
+    if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?', tag):
+        raise ReleaseError('Use an existing tag such as v1.2.3. This command does not create one.')
+    commit = github.tag_commit(tag)
+    if not commit:
+        raise ReleaseError(
+            'That tag does not exist. An admin must create it first, or a dedicated release '
+            'GitHub App must be the bypass actor for ruleset 29198431. This command does not create a tag.')
+    version = tag[1:]
+    version_key(version)
+    found = next((item for item in github.releases() if item.get('tag_name') == tag), None)
+    if not isinstance(found, dict) or not found.get('draft'):
+        raise ReleaseError('There is no draft release on that tag. Nothing was published.')
+    if found.get('target_commitish') != commit:
+        raise ReleaseError('The draft does not match the existing tag. It was preserved.')
+    release_id = found['id']
+    assets = {asset['name']: asset for asset in github.request(
+        'GET', f'repos/{REPO}/releases/{release_id}/assets?per_page=100')}
+    signed = assets.get(SIGNED_MANIFEST)
+    exe = assets.get('eznest-setup.exe')
+    if not signed or not exe:
+        raise ReleaseError('The draft needs eznest-setup.exe and update-manifest.json. It was preserved.')
+    digest_field = exe.get('digest') or ''
+    prefix = 'sha256:'
+    if not digest_field.startswith(prefix) or len(digest_field) != len(prefix) + 64:
+        raise ReleaseError('The installer asset has no SHA-256 digest. The draft was preserved.')
+    _verified_manifest(github, signed, version=version, installer_sha256=digest_field[len(prefix):])
+    github.request('PATCH', f'repos/{REPO}/releases/{release_id}', {
+        'draft': False, 'prerelease': '-' in version,
+        'make_latest': 'false' if '-' in version else 'true'})
+    return {'should_release': True, 'tag': tag, 'sha': commit, 'reason': 'Signed draft published.'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase', choices=('plan', 'publish'))
+    parser.add_argument('phase', choices=('plan', 'publish', 'resume'))
     parser.add_argument('--assets', type=Path)
+    parser.add_argument('--tag')
     args = parser.parse_args()
-    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_run':
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        raise ReleaseError('Run only in the checked release workflow.')
+    event_name = os.environ.get('GITHUB_EVENT_NAME')
+    api = GitHub()
+    if args.phase == 'resume':
+        if event_name != 'workflow_dispatch':
+            raise ReleaseError('Resume publish only from the manual workflow dispatch.')
+        if not args.tag:
+            raise ReleaseError('Pass --tag for the existing release tag.')
+        state = resume(api, args.tag)
+        print(state['reason'])
+        return
+    if event_name != 'workflow_run':
         raise ReleaseError('Run only in the checked release workflow.')
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     version = json.loads((ROOT / 'version.json').read_text())['version']
-    api = GitHub()
     state = plan(api, event, version) if args.phase == 'plan' else publish(api, event, version, args.assets)
     if args.phase == 'plan':
         with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:

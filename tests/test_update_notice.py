@@ -242,18 +242,75 @@ class UpdateNoticeTests(unittest.TestCase):
         self.assertFalse(result['updateAvailable'])
         self.assertIn('below min_version', logs.output[0])
 
-    def test_replay_of_an_older_signed_manifest_is_rejected(self):
-        payload = b'MZ-current-good'
+    def test_a_shop_below_min_version_is_offered_the_update(self):
+        payload = b'MZ-revoke'
+        pages, _manifest_url, _sha_url, _document = self.release('2.0.0', payload, min_version='1.5.0')
+        result, _opener = self.peek(pages, current='1.0.0')
+        self.assertTrue(result['updateAvailable'])
+        self.assertEqual(result['latest'], '2.0.0')
+        self.assertIsNone(update_manifest.remembered_minimum(self.root))
+
+    def test_notice_does_not_block_a_later_signed_fix(self):
+        payload = b'MZ-shown'
         pages, _manifest_url, _sha_url, _document = self.release('2.0.0', payload, min_version='2.0.0')
         result, _opener = self.peek(pages)
         self.assertTrue(result['updateAvailable'])
-        self.assertEqual(update_manifest.remembered_minimum(self.root), '2.0.0')
-        older, _manifest_url, _sha_url, _document = self.release('1.5.0', b'MZ-replay', min_version='1.0.0')
-        with self.assertLogs('eznest.update', level='WARNING') as logs:
-            result, _opener = self.peek(older, current='1.0.0')
-        self.assertFalse(result['updateAvailable'])
+        self.assertIsNone(update_manifest.remembered_minimum(self.root))
+        with patch('shop_deploy.sys.platform', 'win32'), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
+             patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
+            saved = shop_deploy.pull_latest(self.shop(), '1.0.0', opener=RecordingOpener(pages))
+        self.assertTrue(saved['staged'])
+        self.assertIsNone(update_manifest.remembered_minimum(self.root))
+        fix, _manifest_url, _sha_url, _document = self.release('1.5.0', b'MZ-fix', min_version='1.0.0')
+        offered, _opener = self.peek(fix, current='1.0.0')
+        self.assertTrue(offered['updateAvailable'])
+        self.assertEqual(offered['latest'], '1.5.0')
+
+    def test_floor_is_raised_only_after_a_successful_install(self):
+        import installer_update
+        payload = b'MZ-installed'
+        manifest = update_manifest_support.stored_manifest(payload, '2.0.0', 'eznest-setup.exe', min_version='1.5.0')
+        install = self.root / 'app'
+        data = self.root / 'shop'
+        install.mkdir()
+        data.mkdir()
+        shop_deploy.save_shop(data, False, False, updates=True)
+        (install / 'version.json').write_text('{"version":"1.0.0"}', encoding='utf-8')
+        (install / 'eznest.py').write_text('raise SystemExit(0)\n', encoding='utf-8')
+        stub = (
+            'import json, os, sys, time\n'
+            'from pathlib import Path\n'
+            'data = Path(os.environ["EZ_NEST_DATA"])\n'
+            'if "--update-confirm" in sys.argv:\n'
+            '    applying = json.loads((data / "updates" / "applying.json").read_text(encoding="utf-8"))\n'
+            '    (data / "updates" / "healthy.json").write_text('
+            'json.dumps({"version": applying["version"], "pid": os.getpid()}), encoding="utf-8")\n'
+            'time.sleep(2)\n'
+            'raise SystemExit(0)\n'
+        )
+        with patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
+            installer_update.stage_file(
+                data, '2.0.0', hashlib.sha256(payload).hexdigest(), payload,
+                'eznest-setup.exe', manifest=manifest)
+            self.assertIsNone(update_manifest.remembered_minimum(data))
+
+            def runner(setup, install_root, data_dir):
+                self.assertEqual(setup.read_bytes(), payload)
+                (install_root / 'version.json').write_text('{"version":"2.0.0"}', encoding='utf-8')
+                (install_root / 'eznest.py').write_text(stub, encoding='utf-8')
+
+            result = installer_update.apply_and_confirm(install, data, timeout=5, runner=runner)
+        self.assertTrue(result['ok'])
+        self.assertEqual(update_manifest.remembered_minimum(data), '1.5.0')
+        older, _manifest_url, _sha_url, _document = self.release('1.2.0', b'MZ-old', min_version='1.0.0')
+        opener = RecordingOpener(older)
+        with patch('shop_deploy.sys.platform', 'win32'), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
+             patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC), \
+             self.assertLogs('eznest.update', level='WARNING') as logs:
+            refused = shop_deploy.peek_latest(data, '1.0.0', opener)
+        self.assertFalse(refused['updateAvailable'])
         self.assertIn('replayed manifest', logs.output[0])
-        self.assertEqual(update_manifest.remembered_minimum(self.root), '2.0.0')
+        installer_update.reap_left_running()
 
     def test_redirected_feed_still_requires_a_signature(self):
         payload = b'MZ-redirect'

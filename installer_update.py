@@ -502,6 +502,11 @@ def apply_and_confirm(install_root, data_dir, wait_pid=None, timeout=CONFIRM_TIM
             break
         _stop(process)
         _log(data_dir, f'{version} did not start (attempt {attempt}).')
+    if started:
+        stored = pending.get('manifest') if isinstance(pending.get('manifest'), dict) else None
+        minimum = stored.get('minVersion') if isinstance(stored, dict) else None
+        if isinstance(minimum, str) and minimum:
+            update_manifest.remember_minimum(data_dir, minimum)
     if not started:
         _log(data_dir, f'Rolling back to {previous}.')
         rollback_files(install_root, backup)
@@ -617,7 +622,6 @@ def stage_file(data_dir, version, digest, payload, filename, manifest=None):
         'applyOnRestart': not shop_deploy.portable_edition(),
         'manifest': stored,
     }
-    update_manifest.remember_minimum(data_dir, stored['minVersion'])
     write_json(directory / 'pending.json', pending)
     return pending
 

@@ -227,6 +227,22 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(release.ReleaseError): self.publish()
         self.assertEqual(self.api.writes,[])
 
+    def test_resume_uses_an_existing_tag_and_does_not_create_one(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'does not exist'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.tag = COMMIT
+        self.api.rows = [{'tag_name': TAG, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        self.api.assets = [{'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(),
+                            'digest': 'sha256:' + release.digest(exe)}]
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            state = release.resume(self.api, TAG)
+        self.assertTrue(state['should_release'])
+        self.assertEqual([item[0] for item in self.api.writes], ['PATCH'])
+        self.assertFalse(self.api.rows[0]['draft'])
+
     def test_a_bad_update_manifest_keeps_the_draft(self):
         self.publish()
         path = self.root / 'update-manifest.json'
@@ -390,7 +406,10 @@ class OfflineAcceptanceTests(unittest.TestCase):
         self.assertNotIn('secrets.',validate)
         self.assertIn("github.event_name == 'workflow_run'",workflow)
         self.assertIn('needs: [plan, windows, macos]',workflow)
-        self.assertEqual(workflow.count('contents: write'),1)
+        self.assertEqual(workflow.count('contents: write'), 2)
+        resume = workflow.split('  resume:', 1)[1]
+        self.assertIn("github.event_name == 'workflow_dispatch'", resume)
+        self.assertIn('inputs.tag', resume)
         self.assertNotIn('secrets:',workflow.split('  windows:',1)[1].split('  macos:',1)[0])
         windows=(root/'.github/workflows/windows-installer.yml').read_text(encoding="utf-8")
         self.assertIn('workflow_call:',windows)

@@ -1,6 +1,12 @@
 name: Automatic dual-platform release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing v* tag. An admin must create it first. This job does not create tags.'
+        required: true
+        type: string
   pull_request:
     paths:
       - '.github/workflows/auto-release.yml'
@@ -204,3 +210,24 @@ jobs:
           name: update-manifest-unsigned
           path: release-assets/update-manifest-unsigned.json
           if-no-files-found: ignore
+
+  # Re-run only after update-manifest.json is on the existing draft.
+  # Tag ruleset 29198431 is admin-bypass only, so this job does not create a tag.
+  resume:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: eznest-release
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Publish the existing draft when its signed manifest verifies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/auto_release.py resume --tag "${{ inputs.tag }}"
