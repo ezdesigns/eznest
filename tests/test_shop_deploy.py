@@ -87,7 +87,7 @@ class ShopDeployTests(unittest.TestCase):
         digest = hashlib.sha256(payload).hexdigest()
         manifest_url, manifest_asset = update_manifest_support.manifest_release_asset(url)
         document = update_manifest_support.signed_document(payload, '1.0.0-rc.2', 'eznest-setup.exe')
-        newer = json.dumps({'tag_name': 'v1.0.0-rc.2', 'prerelease': True, 'assets': [
+        newer = json.dumps({'tag_name': 'v1.0.0-rc.2', 'prerelease': True, 'author': {'login': 'github-actions[bot]'}, 'assets': [
             {'name': 'eznest-windows.zip', 'browser_download_url': 'https://github.com/ezdesigns/eznest/releases/download/v1.0.0-rc.2/eznest-windows.zip'},
             {'name': 'eznest-setup.exe', 'browser_download_url': url},
             {'name': 'eznest-setup.exe.sha256', 'browser_download_url': sha_url},
@@ -119,7 +119,7 @@ class ShopDeployTests(unittest.TestCase):
             slipped = json.dumps({'tag_name': '9.0.0', 'assets': [{'name': '../eznest-setup.exe', 'browser_download_url': url}]}).encode()
             with self.assertRaisesRegex(ValueError, 'release file'):
                 shop_deploy.pull_latest(root, '1.0.0-rc.1', opener=ScriptedOpener({shop_deploy.RELEASE_API: slipped}))
-            bare = json.dumps({'tag_name': 'v9.0.0', 'assets': [{'name': 'eznest-setup.exe', 'browser_download_url': url}]}).encode()
+            bare = json.dumps({'tag_name': 'v9.0.0', 'author': {'login': 'github-actions[bot]'}, 'assets': [{'name': 'eznest-setup.exe', 'browser_download_url': url}]}).encode()
             with self.assertRaisesRegex(ValueError, 'no update manifest'):
                 shop_deploy.pull_latest(root, '1.0.0-rc.1', opener=ScriptedOpener({shop_deploy.RELEASE_API: bare, url: payload}))
 

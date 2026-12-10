@@ -100,8 +100,9 @@ end;
 
 function UpdatesFlag(Param: String): String;
 begin
-  { Only fresh shop setup calls this. Upgrades preserve the saved choice. }
-  Result := '1';
+  { Only fresh shop setup calls this. Upgrades preserve the saved choice.
+    Update notices stay off until the shop turns them on. }
+  Result := '0';
 end;
 
 function IsUpgrade: Boolean;

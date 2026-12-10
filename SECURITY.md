@@ -100,7 +100,7 @@ On Windows the OUTPUT shop key is encrypted with DPAPI for the Windows user that
 
 ### Updates and the GitHub token
 
-Update checks stay off unless `EZ_NEST_UPDATES=1` and the Settings box are both on. The installer default is off.
+Update checks stay off unless `EZ_NEST_UPDATES=1` and the Settings box are both on. The installer default is off. A download notice is shown only for a newer release published by `github-actions[bot]` whose `update-manifest.json` verifies with the pinned Ed25519 public key. The downloaded installer is checked against that signed hash, not the release's `.sha256` file. Any failed check shows no notice.
 
 A public repository needs no token. Do not put a GitHub token in `shop.json` or in a `github-token` file. Those are ignored. Set `EZ_NEST_GITHUB_TOKEN` for the service process, or on Windows store a generic credential named `eznest/github-token`. If an old `github-token` file is still in the data folder, delete it.
 

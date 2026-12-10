@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shop update notices stay off on a new Windows install. A notice is shown only for a newer release published by `github-actions[bot]` whose signed update manifest matches the installer. An unsigned preview no longer offers a download.
+
 ## 1.0.0-rc.11
 
 - New Windows installations check for updates automatically. Preview installations follow preview releases; saved channel choices and opt-outs are preserved.

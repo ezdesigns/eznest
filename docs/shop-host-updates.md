@@ -7,14 +7,15 @@ separately; this does not synchronize independent inventories.
 
 ## Operator experience
 
-1. New installed Windows hosts check at startup and every six hours.
-   Existing opt-outs stay off until the host enables **Settings > App updates**.
+1. New Windows installs do not check for updates. A notice stays off until the
+   host sets `EZ_NEST_UPDATES=1` and turns on **Settings > App updates**.
    An existing saved opt-out and `EZ_NEST_UPDATES=0` are respected.
-2. A notice appears at the bottom left when a newer published release is
-   available. Choose **View update** to review it in Settings. Unsigned previews
-   offer **Download update**: finish active work, verify the published checksum,
-   and run the normal installer on that host without uninstalling or changing
-   its data folder. Signed portable releases can offer **Update shop** instead.
+2. A notice appears at the bottom left only for a newer release published by
+   `github-actions[bot]` whose `update-manifest.json` verifies with the pinned
+   public key. The notice lists that signed version. It does not offer an
+   unsigned preview, and it does not use the release's `.sha256` file. Signed
+   portable releases can offer **Update shop** after that check. If the check
+   fails, no notice is shown.
 3. For a verified signed portable update, Ez Nest backs up the application, replaces its app
    files and restarts on the same port with the same data folder and network mode.
    The previous application is restored if the replacement cannot start.
@@ -94,9 +95,9 @@ key outside this repository. Do not commit it.
    python tools/sign_update_manifest.py keygen --private C:\secure\eznest-update.key --public C:\secure\eznest-update.pub
    ```
 
-2. Copy the printed public key into `PUBLIC_KEY` in `update_manifest.py`.
-   Review that change. The pin already in the file has no private key in this
-   repository, so replace it before you sign a release.
+2. Copy the printed public key into `PUBLIC_KEY` in `update_manifest.py`,
+   replacing `PLACEHOLDER`. Review that change. The steps, and the rule that
+   the private key stays offline, are in [Update signing](update-signing.md).
 
 3. Sign the exact file you will upload. Use the version from `version.json`
    without a leading `v`. For the shop host zip:
