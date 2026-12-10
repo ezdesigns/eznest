@@ -131,9 +131,9 @@ class ShopDeployTests(unittest.TestCase):
             (root / 'github-token').write_text('secret-token', encoding='utf-8')
             shop_deploy.save_shop(root, False, False, updates=True)
             self.assertTrue(shop_deploy.load_shop(root)['updates'])
-            self.assertFalse(shop_deploy.updates_allowed(root))
-            with patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}):
-                self.assertTrue(shop_deploy.updates_allowed(root))
+            self.assertTrue(shop_deploy.updates_allowed(root))
+            with patch.dict(os.environ, {'EZ_NEST_UPDATES': '0'}):
+                self.assertFalse(shop_deploy.updates_allowed(root))
             shop_deploy.save_shop(root, False, False, updates=False)
             self.assertFalse(shop_deploy.load_shop(root)['updates'])
             calls = {'token': 0, 'open': 0}

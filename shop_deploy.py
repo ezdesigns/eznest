@@ -196,17 +196,18 @@ def load_shop(directory):
 
 
 def updates_allowed(directory=None):
-    """Notices stay off unless this process and the saved shop both opt in.
+    """Installed apps follow the Settings checkbox stored in shop.json.
 
-    New installs leave EZ_NEST_UPDATES unset and shop.json updates false.
-    EZ_NEST_UPDATES=0 and a saved opt-out always win. A notice never installs
-    an update. A download still requires a signed manifest.
+    The checkbox defaults off. Saving it is what turns checks on; the host
+    reads that flag on the next update check. EZ_NEST_UPDATES=0 forces checks
+    off even when the checkbox is on. The environment variable alone does not
+    turn checks on. A notice never installs an update.
     """
-    if os.environ.get('EZ_NEST_UPDATES', '0') != '1':
+    if os.environ.get('EZ_NEST_UPDATES') == '0':
         return False
-    if directory is not None and not load_shop(directory)['updates']:
+    if directory is None:
         return False
-    return True
+    return load_shop(directory)['updates'] is True
 
 
 def _notice_skipped(reason):
@@ -215,19 +216,24 @@ def _notice_skipped(reason):
 
 
 def release_from_actions_bot(release):
-    """True only for a release published by the shop's GitHub Actions workflow."""
+    """True when the release author login is github-actions[bot].
+
+    This is defense in depth only. It must not accept or reject a release.
+    EZ_NEST_RELEASE_API and a release-api file in the data directory can
+    point the feed at another repository, and any repository's Actions
+    workflow publishes as github-actions[bot]. The pinned signature is the
+    only acceptance check. An admin or a dedicated release GitHub App can
+    publish a signed release.
+    """
     author = release.get('author') if isinstance(release, dict) else None
     login = author.get('login') if isinstance(author, dict) else None
     return login == ACTIONS_PUBLISHER
 
 
-def _require_actions_publisher(release):
+def _note_publisher(release):
     if release_from_actions_bot(release):
         return
-    raise update_manifest.UpdateRejected(
-        'This release was not published by the shop update workflow.',
-        'release author is not github-actions[bot]',
-    )
+    _LOG.info('Update author is not github-actions[bot]; the pinned signature is required.')
 
 
 def approve_source_root(directory, folder):
@@ -476,6 +482,13 @@ def github_repo(directory=None):
 
 
 def release_api(directory=None):
+    """Release feed URL.
+
+    EZ_NEST_RELEASE_API, or a release-api file in the data directory, replaces
+    the default GitHub feed. A redirected feed is not trusted. Any repository's
+    Actions identity is github-actions[bot], so that login is not proof. Only
+    a manifest signed by the pinned key is accepted.
+    """
     if portable_edition():
         return f'https://api.github.com/repos/{PUBLIC_DOWNLOAD_REPO}/releases?per_page=20'
     raw = os.environ.get('EZ_NEST_RELEASE_API', '').strip() or _data_line(directory, 'release-api')
@@ -819,10 +832,13 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
     if name != asset['name'] or Path(name).name != name:
         raise ValueError('The release file is not from the eznest releases.')
     try:
-        # Publisher check before the manifest download. The installer hash below
-        # is the hash inside the signed manifest, never the release's .sha256 file.
-        _require_actions_publisher(release)
+        # The author login is not a gate. The installer hash below is the hash
+        # inside the signed manifest, never the release's .sha256 file.
+        _note_publisher(release)
         checked = signed_release_manifest(release, name, latest, opener, token, repo)
+        if update_manifest.below_remembered_minimum(directory, latest):
+            raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
+        update_manifest.remember_minimum(directory, checked['minVersion'])
         with _open(opener, asset['browser_download_url'], token, 120, repo) as response:
             body = _read_limited(response)
     except update_manifest.UpdateRejected as error:
@@ -903,16 +919,17 @@ def peek_latest(directory, current, opener=None):
         return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': current, 'message': 'This is the latest release.', 'error': None}
     latest = str(release['tag_name']).lstrip('vV')
     try:
-        _require_actions_publisher(release)
+        _note_publisher(release)
         asset = choose_asset(release, repo)
         name = Path(asset['name']).name
         if name != asset['name'] or Path(name).name != name:
             raise ValueError('The release file is not from the eznest releases.')
-        signed_release_manifest(release, name, latest, opener, token, repo)
+        checked = signed_release_manifest(release, name, latest, opener, token, repo)
+        if update_manifest.below_remembered_minimum(directory, latest):
+            raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
+        update_manifest.remember_minimum(directory, checked['minVersion'])
     except update_manifest.UpdateRejected as error:
         _notice_skipped(error.reason)
-        if error.reason == 'release author is not github-actions[bot]':
-            return _hidden_notice(current, current, 'Update checks found nothing to install.', None)
         return _hidden_notice(current, latest, str(error), str(error))
     except ValueError as error:
         return _hidden_notice(current, latest, str(error), str(error))

@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from tools import auto_release as release
 from tools import macos_release as mac
+import update_manifest
+import update_manifest_support
 
 COMMIT = 'a' * 40
 OTHER = 'b' * 40
@@ -60,8 +62,13 @@ class FakeGitHub:
     def upload(self, _tag, path):
         if path.name == self.fail_upload:
             raise release.ReleaseError('Fixture upload interruption')
-        self.assets.append({'name': path.name, 'digest': 'sha256:' +
+        body = Path(path).read_bytes()
+        self.assets.append({'name': path.name, 'id': len(self.assets) + 1,
+                            'body': body, 'digest': 'sha256:' +
                             ('0' * 64 if self.corrupt_upload else release.digest(path))})
+
+    def asset_bytes(self, asset):
+        return asset['body']
 
 
 class WindowsPreviewPolicyTests(unittest.TestCase):
@@ -149,6 +156,19 @@ class PublicationTests(unittest.TestCase):
     def publish(self):
         return release.publish(self.api, event(), VERSION, self.root, upload=self.api.upload)
 
+    @property
+    def _public(self):
+        return update_manifest_support.PUBLIC
+
+    def _attach_signed_manifest(self):
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        document = update_manifest.sign_manifest(
+            update_manifest_support.SEED, version=VERSION, asset=exe.name,
+            sha256=release.digest(exe), schema_change=False)
+        path = self.root / 'update-manifest.json'
+        path.write_text(json.dumps(document), encoding='utf-8')
+        self.api.upload(VERSION, path)
+
     def test_both_platforms_are_verified_before_first_remote_write(self):
         pin = self.root / 'macos/MACOS-RELEASE.json'
         row = json.loads(pin.read_text(encoding="utf-8")); row['packageNotarized'] = False; pin.write_text(json.dumps(row))
@@ -168,15 +188,22 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.api.writes, [])
 
     def test_draft_then_all_checked_assets_then_publish(self):
-        self.assertTrue(self.publish()['should_release'])
-        self.assertEqual([w[0] for w in self.api.writes], ['POST','PATCH'])
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertIn('signed update manifest', waiting['reason'])
+        self.assertEqual([w[0] for w in self.api.writes], ['POST'])
         self.assertTrue(self.api.writes[0][2]['draft'])
+        self.assertEqual(self.api.writes[0][2]['target_commitish'], COMMIT)
+        self.assertEqual(len(self.api.assets), 7)
+        self.assertTrue((self.root / 'update-manifest-unsigned.json').is_file())
+        self.assertTrue(self.api.rows[0]['draft'])
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            published = self.publish()
+        self.assertTrue(published['should_release'])
+        self.assertEqual(self.api.writes[-1][0], 'PATCH')
         self.assertFalse(self.api.writes[-1][2]['draft'])
-        self.assertEqual(self.api.writes[0][2]['target_commitish'],COMMIT)
-        self.assertEqual(len(self.api.assets),7)
-        before = copy.deepcopy(self.api.writes)
-        self.assertFalse(self.publish()['should_release'])
-        self.assertEqual(self.api.writes,before)
+        self.assertFalse(self.api.rows[0]['draft'])
 
     def test_failed_upload_stays_draft_and_missing_identical_assets_resume(self):
         self.api.fail_upload = 'BUILD.json'
@@ -184,16 +211,31 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(self.api.rows[0]['draft'])
         self.assertFalse(any(w[0]=='PATCH' for w in self.api.writes))
         self.api.fail_upload = None
-        self.publish()
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertTrue(self.api.rows[0]['draft'])
+        self.assertEqual(len({a['name'] for a in self.api.assets}), 7)
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            self.publish()
         self.assertFalse(self.api.rows[0]['draft'])
-        self.assertEqual(len({a['name'] for a in self.api.assets}),7)
-        self.assertEqual(len(self.api.assets),7)
+        self.assertEqual(len({a['name'] for a in self.api.assets}), 8)
 
     def test_different_existing_asset_is_not_replaced(self):
         self.api.rows = [{'tag_name':TAG,'target_commitish':COMMIT,'draft':True,'id':7}]
         self.api.assets = [{'name':'eznest-setup.exe','digest':'sha256:'+'0'*64}]
         with self.assertRaises(release.ReleaseError): self.publish()
         self.assertEqual(self.api.writes,[])
+
+    def test_a_bad_update_manifest_keeps_the_draft(self):
+        self.publish()
+        path = self.root / 'update-manifest.json'
+        path.write_text('{"manifest": {"version": "nope"}, "signature": "00"}', encoding='utf-8')
+        self.api.upload(VERSION, path)
+        with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaises(release.ReleaseError):
+            self.publish()
+        self.assertTrue(self.api.rows[0]['draft'])
+        self.assertFalse(any(item[0] == 'PATCH' for item in self.api.writes))
 
     def test_uploaded_hash_mismatch_is_never_published(self):
         self.api.corrupt_upload=True

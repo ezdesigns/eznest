@@ -30,17 +30,24 @@ def load_test_key():
 PUBLIC, SEED = load_test_key()
 
 
-def signed_document(payload, version, asset, *, schema=False, signature=None):
+def signed_document(payload, version, asset, *, schema=False, signature=None, min_version=None, expires_at=None):
     document = update_manifest.sign_manifest(
         SEED,
         version=version,
         asset=asset,
         sha256=hashlib.sha256(payload).hexdigest(),
         schema_change=schema,
+        min_version=min_version,
+        expires_at=expires_at,
     )
     if signature is not None:
         document = {'manifest': document['manifest'], 'signature': signature}
     return document
+
+
+def stored_manifest(payload, version, asset, **kwargs):
+    document = signed_document(payload, version, asset, **kwargs)
+    return {**document['manifest'], 'signature': document['signature']}
 
 
 def manifest_bytes(document):

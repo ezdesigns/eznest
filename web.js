@@ -3363,12 +3363,7 @@ function showUpdate(info) {
   $('update-cancel').hidden = !info?.queued || !info?.localPC;
   $('update').disabled = !!info?.queued || !!info?.busy || updateInFlight || info?.localPC === false;
   const note = $('update-note');
-  const manual = !!info?.manualUpdate && /^https:\/\/github\.com\/ezdesigns\/eznest\/releases\/tag\/v?\d+\.\d+\.\d+-(rc|beta|alpha)\.\d+$/.test(info.releaseUrl || '');
-  const releaseLink = $('update-release');
-  releaseLink.hidden = !manual || !info?.localPC;
-  releaseLink.href = manual ? info.releaseUrl : '#';
-  $('update').hidden = manual || !$('updates').checked;
-  if (manual) releaseLink.textContent = 'Download ' + info.latest;
+  $('update').hidden = !$('updates').checked;
   $('update').textContent = info?.managedSupported && info?.staged ? 'Install when finished' : info?.applyOnRestart ? 'Install now' : 'Check for update';
   if (info?.updateAvailable && !info.staged) $('update').textContent = 'Download ' + info.latest;
   if (info?.platform === 'macos' && info?.staged) $('update').textContent = 'Open Mac installer';
@@ -3378,7 +3373,7 @@ function showUpdate(info) {
   const notice = $('shop-update-notice');
   const action = $('shop-update-action');
   notice.hidden = !(shopVersionChanged || updateWasQueued || info?.rollback || info?.updateAvailable || info?.staged);
-  action.hidden = !shopVersionChanged && (!info?.localPC || (!info?.portableSupported && !info?.managedSupported && !manual));
+  action.hidden = !shopVersionChanged && (!info?.localPC || (!info?.portableSupported && !info?.managedSupported));
   action.disabled = !shopVersionChanged && $('update').disabled;
   action.textContent = shopVersionChanged ? 'Refresh app' : 'View update';
   action.title = 'Save your work, then update from this shop host. Everyone using its address gets the new version.';
@@ -3647,6 +3642,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('lan').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
   $('onyx-pc').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
+  // The checkbox is saved in shop.json. The host reads that flag. It stays off until saved.
   $('updates').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
   if ($('output-url')) $('output-url').addEventListener('change', () => {
     if (outputUrlField() === null) {
@@ -3694,7 +3690,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   $('update').addEventListener('click', async () => {
-    if (updateInFlight || updateInfo.localPC === false || updateInfo.manualUpdate) return;
+    if (updateInFlight || updateInfo.localPC === false) return;
     if (!updateInfo.staged && !updateInfo.updateAvailable) {
       updateInFlight = true;
       showUpdate(updateInfo);

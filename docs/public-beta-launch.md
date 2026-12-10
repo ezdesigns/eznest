@@ -18,13 +18,14 @@ environment opt-outs are preserved. The host can check from Settings → App
 updates. Designers see a notice but cannot install on the host.
 
 The shop does not offer **Download update** for an unsigned preview. A notice
-appears only when the release was published by `github-actions[bot]` and
-`update-manifest.json` verifies with the pinned public key. The installer hash
-in that manifest is what the download must match. The `.sha256` file next to
-the release is not that check. A missing manifest, a bad signature, or a hash
-mismatch shows no notice. Finish active work before installing. Do not uninstall
-or remove the data folder. Refresh designer browsers afterward. They do not
-reinstall or rejoin.
+appears only when `update-manifest.json` verifies with the pinned public key.
+The installer hash in that manifest is what the download must match. The
+`.sha256` file next to the release is not that check. The release feed can be
+redirected, and `github-actions[bot]` is not proof of who published a release.
+A missing manifest, a bad signature, an expired manifest, a version below the
+signed minimum, or a hash mismatch shows no notice. Finish active work before
+installing. Do not uninstall or remove the data folder. Refresh designer
+browsers afterward. They do not reinstall or rejoin.
 
 A missing manifest is never permission to execute an installer. A bad signature
 never falls back to a manual preview. See [Update signing](update-signing.md).

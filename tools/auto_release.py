@@ -1,6 +1,7 @@
 """Plan and atomically publish a checked, dual-platform release. No asset overwrites."""
 import argparse
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,15 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from macos_service_config import version_key
+import update_manifest
+
+# The owner attaches this to the draft after signing offline. It is the only
+# extra name the publisher allows. The feed can be redirected and any
+# repository's Actions login is github-actions[bot], so this signature is the
+# only acceptance check. A dedicated GitHub App should be the tag-ruleset
+# bypass actor (ruleset 29198431). Admins own v* tags, and a published
+# release is immutable, so the signed file has to be on the draft first.
+SIGNED_MANIFEST = 'update-manifest.json'
 
 REPO = 'ezdesigns/eznest'
 SHA = re.compile(r'[0-9a-f]{40}')
@@ -33,6 +43,15 @@ class GitHub:
                 return None
             raise ReleaseError(f'GitHub API failed: {method} {path}')
         return json.loads(result.stdout) if result.stdout.strip() else None
+
+    def asset_bytes(self, asset):
+        result = subprocess.run(
+            ['gh', 'api', f'repos/{REPO}/releases/assets/{asset["id"]}',
+             '-H', 'Accept: application/octet-stream'],
+            capture_output=True)
+        if result.returncode or not result.stdout:
+            raise ReleaseError('Could not read the signed update manifest.')
+        return result.stdout
 
     def releases(self):
         for page in range(1, 101):
@@ -147,7 +166,22 @@ def checked_assets(directory, version, commit):
             pkg, verify_sidecar(pkg), pins[1][0]]
 
 
-def publish(github, event, version, directory, *, upload=None):
+def _verified_manifest(github, asset, *, version, installer_sha256):
+    """Read update-manifest.json from the draft and check the pinned signature."""
+    try:
+        document = json.loads(github.asset_bytes(asset).decode('utf-8'))
+    except (UnicodeError, ValueError) as error:
+        raise ReleaseError('The signed update manifest could not be read. The draft was preserved.') from error
+    try:
+        checked = update_manifest.confirmed_manifest(document, version=version, asset='eznest-setup.exe')
+    except ValueError as error:
+        raise ReleaseError('The signed update manifest did not verify. The draft was preserved.') from error
+    if not hmac.compare_digest(checked['sha256'], installer_sha256):
+        raise ReleaseError('The signed manifest does not match the installer. The draft was preserved.')
+    return checked
+
+
+def publish(github, event, version, directory, *, upload=None, min_version=None, expires_at=None):
     # Recheck the trusted CI/main/version after both builds, before any remote mutation.
     state = plan(github, event, version)
     if not state['should_release']:
@@ -179,7 +213,8 @@ def publish(github, event, version, directory, *, upload=None):
     path = f'repos/{REPO}/releases/{release_id}/assets?per_page=100'
     present = {asset['name']: asset for asset in github.request('GET', path)}
     expected_names = {file.name for file in files}
-    if set(present) - expected_names:
+    allowed_names = expected_names | {SIGNED_MANIFEST}
+    if set(present) - allowed_names:
         raise ReleaseError('The draft contains unchecked assets; preserve it for manual inspection.')
     for file in files:
         expected = 'sha256:' + digest(file)
@@ -193,7 +228,7 @@ def publish(github, event, version, directory, *, upload=None):
         else:
             upload(tag, file)
     observed = {a['name']: a for a in github.request('GET', path)}
-    if set(observed) != expected_names:
+    if set(observed) - allowed_names or expected_names - set(observed):
         raise ReleaseError('Unexpected or missing uploaded assets; release remains a draft.')
     for file in files:
         if observed.get(file.name, {}).get('digest') != 'sha256:' + digest(file):
@@ -206,6 +241,19 @@ def publish(github, event, version, directory, *, upload=None):
     state = plan(github, event, version)
     if not state['should_release']:
         return state  # In particular, leave an old-main candidate private.
+    installer = next(file for file in files if file.name == 'eznest-setup.exe')
+    unsigned = update_manifest.unsigned_payload(
+        version=version, asset=installer.name, sha256=digest(installer),
+        min_version=min_version, expires_at=expires_at)
+    payload_path = Path(directory) / update_manifest.UNSIGNED_NAME
+    payload_path.write_text(json.dumps(unsigned, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    signed = observed.get(SIGNED_MANIFEST)
+    if signed is None:
+        # A published release cannot gain this file later. Leave the draft.
+        return {**state, 'should_release': False,
+                'reason': 'Draft is waiting for the signed update manifest. '
+                          'Sign update-manifest-unsigned.json offline and attach update-manifest.json to the draft.'}
+    _verified_manifest(github, signed, version=version, installer_sha256=digest(installer))
     # Published versions are immutable for this workflow. Missing/different assets never get clobbered.
     github.request('PATCH', f'repos/{REPO}/releases/{release_id}', {
         'draft': False, 'prerelease': '-' in version,

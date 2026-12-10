@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Shop update notices stay off on a new Windows install. A notice is shown only for a newer release published by `github-actions[bot]` whose signed update manifest matches the installer. An unsigned preview no longer offers a download.
+- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 keep the old unsigned notice until they install this fix.
 
 ## 1.0.0-rc.11
 
