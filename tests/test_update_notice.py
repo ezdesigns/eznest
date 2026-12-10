@@ -247,8 +247,42 @@ class UpdateNoticeTests(unittest.TestCase):
         pages, _manifest_url, _sha_url, _document = self.release('2.0.0', payload, min_version='1.5.0')
         result, _opener = self.peek(pages, current='1.0.0')
         self.assertTrue(result['updateAvailable'])
+        self.assertTrue(result['required'])
+        self.assertIn('required update', result['message'])
         self.assertEqual(result['latest'], '2.0.0')
         self.assertIsNone(update_manifest.remembered_minimum(self.root))
+        with patch('shop_deploy.sys.platform', 'win32'), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
+             patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
+            saved = shop_deploy.pull_latest(self.shop(), '1.0.0', opener=RecordingOpener(pages))
+        self.assertTrue(saved['required'])
+        self.assertTrue(saved['staged'])
+
+    def test_a_shop_already_at_min_version_gets_a_normal_notice(self):
+        pages, _manifest_url, _sha_url, _document = self.release('2.0.0', b'MZ-optional', min_version='1.5.0')
+        result, _opener = self.peek(pages, current='1.5.0')
+        self.assertTrue(result['updateAvailable'])
+        self.assertFalse(result['required'])
+        self.assertNotIn('required update', result['message'])
+
+    def test_missing_floor_uses_the_installed_version_and_a_bad_floor_is_rejected(self):
+        self.assertIsNone(update_manifest.remembered_minimum(self.root))
+        self.assertFalse(update_manifest.below_remembered_minimum(self.root, '2.0.0', '1.0.0'))
+        self.assertTrue(update_manifest.below_remembered_minimum(self.root, '1.0.0', '2.0.0'))
+        pages, _manifest_url, _sha_url, _document = self.release('2.0.0', b'MZ-open-floor', min_version='1.0.0')
+        offered, _opener = self.peek(pages, current='1.0.0')
+        self.assertTrue(offered['updateAvailable'])
+        self.assertFalse(offered['required'])
+        shop = self.shop()
+        (shop / 'updates').mkdir()
+        for text in ('{', '[]', '{"minVersion": ""}'):
+            (shop / 'updates' / 'minimum-version.json').write_text(text, encoding='utf-8')
+            with self.subTest(text=text):
+                with self.assertRaises(update_manifest.UpdateRejected):
+                    update_manifest.remembered_minimum(shop)
+        with self.assertLogs('eznest.update', level='WARNING') as logs:
+            hidden, _opener = self.peek(pages, current='1.0.0')
+        self.assertFalse(hidden['updateAvailable'])
+        self.assertIn('floor unreadable', logs.output[0])
 
     def test_notice_does_not_block_a_later_signed_fix(self):
         payload = b'MZ-shown'

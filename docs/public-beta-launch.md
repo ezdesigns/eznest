@@ -22,8 +22,9 @@ appears only when `update-manifest.json` verifies with the pinned public key.
 The installer hash in that manifest is what the download must match. The
 `.sha256` file next to the release is not that check. The release feed can be
 redirected, and `github-actions[bot]` is not proof of who published a release.
-A missing manifest, a bad signature, an expired manifest, a version below the
-signed minimum, or a hash mismatch shows no notice. Finish active work before
+A missing manifest, a bad signature, an expired manifest, an offer below the
+signed minimum, or a hash mismatch shows no notice. A shop running a version
+below that signed minimum is shown the newer release as a required update. Finish active work before
 installing. Do not uninstall or remove the data folder. Refresh designer
 browsers afterward. They do not reinstall or rejoin.
 

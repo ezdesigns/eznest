@@ -113,7 +113,10 @@ def pending_state(data_dir):
         return None
     if not checksum_matches(checked['sha256'], pending.get('sha256', '')):
         return None
-    if update_manifest.below_remembered_minimum(data_dir, pending.get('version', '')):
+    try:
+        if update_manifest.below_remembered_minimum(data_dir, pending.get('version', '')):
+            return None
+    except update_manifest.UpdateRejected:
         return None
     if not file.is_file() or not checksum_matches(sha256_file(file), pending.get('sha256', '')):
         return None
@@ -590,15 +593,16 @@ def handoff_if_pending(install_root, data_dir):
     return True
 
 
-def stage_file(data_dir, version, digest, payload, filename, manifest=None):
+def stage_file(data_dir, version, digest, payload, filename, manifest=None, installed=None):
     if filename != Path(filename).name or '/' in filename or '\\' in filename or ':' in filename or Path(filename).suffix.lower() not in ('.exe', '.zip'):
         raise ValueError('Invalid update filename.')
     if not isinstance(manifest, dict):
         raise ValueError(update_manifest.MISSING)
-    stored = update_manifest.check_stored_manifest(manifest, version=version, asset=filename)
+    stored = update_manifest.check_stored_manifest(
+        manifest, version=version, asset=filename, installed=installed)
     if not checksum_matches(stored['sha256'], digest):
         raise ValueError(update_manifest.UNCHECKED)
-    if update_manifest.below_remembered_minimum(data_dir, version):
+    if update_manifest.below_remembered_minimum(data_dir, version, installed):
         raise ValueError(update_manifest.UNCHECKED)
     directory = updates_dir(data_dir)
     incoming = directory / 'incoming'

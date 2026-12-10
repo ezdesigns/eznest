@@ -3382,6 +3382,7 @@ function showUpdate(info) {
     : info?.rollback ? 'The update could not start. Your previous version has been restored.'
     : updateInFlight ? 'Preparing the shop update. This page will reconnect when it is ready.'
     : info?.queued || updateWasQueued ? 'Shop update in progress. This page will reconnect when it is ready.'
+    : info?.required ? `Required update · ${info?.latest || 'Ez Nest'}`
     : info?.localPC ? `Update available · ${info?.stagedVersion || info?.latest || 'Ez Nest'}`
     : 'A shop update is available. Ask the person at the host PC to install it.';
   $('settings-open').title = info?.updateAvailable ? 'Settings - update available' : 'Settings';

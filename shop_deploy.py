@@ -728,11 +728,12 @@ def select_release(payload, current, include_prerelease=False):
     return chosen
 
 
-def signed_release_manifest(release, filename, version, opener, token, repo):
+def signed_release_manifest(release, filename, version, opener, token, repo, installed=None):
     """Download update-manifest.json and return it when the signature checks out.
 
-    Callers must already have rejected a release that was not published by
-    github-actions[bot]. This does not read the release's .sha256 file.
+    installed is the version this shop is running. Callers must already have
+    rejected a release that was not published by github-actions[bot]. This does
+    not read the release's .sha256 file.
     """
     asset = _asset_map(release).get(update_manifest.ASSET)
     if not isinstance(asset, dict):
@@ -746,7 +747,8 @@ def signed_release_manifest(release, filename, version, opener, token, repo):
         document = json.loads(raw)
     except ValueError as error:
         raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'bad signature') from error
-    return update_manifest.confirmed_manifest(document, version=version, asset=filename)
+    return update_manifest.confirmed_manifest(
+        document, version=version, asset=filename, installed=installed)
 
 
 # Mac package downloads still use the checksum sidecar. Shop updates use
@@ -835,8 +837,8 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
         # The author login is not a gate. The installer hash below is the hash
         # inside the signed manifest, never the release's .sha256 file.
         _note_publisher(release)
-        checked = signed_release_manifest(release, name, latest, opener, token, repo)
-        if update_manifest.below_remembered_minimum(directory, latest):
+        checked = signed_release_manifest(release, name, latest, opener, token, repo, installed=current)
+        if update_manifest.below_remembered_minimum(directory, latest, current):
             raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
         with _open(opener, asset['browser_download_url'], token, 120, repo) as response:
             body = _read_limited(response)
@@ -849,23 +851,28 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
         raise ValueError('Could not reach the release.') from error
     import installer_update
     try:
-        pending = installer_update.stage_file(directory, latest, checked['sha256'], body, name, manifest=checked)
+        pending = installer_update.stage_file(
+            directory, latest, checked['sha256'], body, name, manifest=checked, installed=current)
     except ValueError as error:
         if 'checksum' in str(error):
             _notice_skipped('hash mismatch')
         raise
     supported = installer_update.apply_supported(install_root)
+    required = checked.get('required') is True
     result = {
         'ok': True,
         'current': current,
         'latest': latest,
         'updated': True,
         'staged': True,
+        'required': required,
         'applyOnRestart': supported and pending['applyOnRestart'],
         'path': pending['file'],
         'message': f'{name} is checked and installs the next time eznest starts. Settings and the hot folder stay.' if supported else f'{name} is checked and saved. Automatic installation is unavailable for this installation. The current app stays running.',
         'restarting': False,
     }
+    if required:
+        result['message'] = f'{latest} is a required update. ' + result['message']
     if portable_edition() and supported:
         result['message'] = 'Download checked. Choose Update shop after saving the current job.'
     if when == 'now':
@@ -923,10 +930,9 @@ def peek_latest(directory, current, opener=None):
         name = Path(asset['name']).name
         if name != asset['name'] or Path(name).name != name:
             raise ValueError('The release file is not from the eznest releases.')
-        signed_release_manifest(release, name, latest, opener, token, repo)
-        # A shop still below the signed minimum is pushed toward this release.
+        checked = signed_release_manifest(release, name, latest, opener, token, repo, installed=current)
         # The floor is not saved here. Seeing a notice must not block a later fix.
-        if update_manifest.below_remembered_minimum(directory, latest):
+        if update_manifest.below_remembered_minimum(directory, latest, current):
             raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
     except update_manifest.UpdateRejected as error:
         _notice_skipped(error.reason)
@@ -935,7 +941,13 @@ def peek_latest(directory, current, opener=None):
         return _hidden_notice(current, latest, str(error), str(error))
     except (OSError, URLError, HTTPError, json.JSONDecodeError):
         return _hidden_notice(current, latest, 'Could not reach the release.', 'Could not reach the release.')
-    return {'ok': True, 'current': current, 'updateAvailable': True, 'latest': latest, 'message': f'{latest} is available.', 'releaseNotes': str(release.get('body') or '')[:4000], 'error': None}
+    required = checked.get('required') is True
+    message = f'{latest} is a required update.' if required else f'{latest} is available.'
+    return {
+        'ok': True, 'current': current, 'updateAvailable': True, 'latest': latest,
+        'required': required, 'message': message,
+        'releaseNotes': str(release.get('body') or '')[:4000], 'error': None,
+    }
 
 
 def read_json(value):

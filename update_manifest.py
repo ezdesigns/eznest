@@ -282,20 +282,35 @@ def unsigned_payload(*, version, asset, sha256, min_version=None, expires_at=Non
 
 
 def remembered_minimum(directory):
+    """Return the saved floor.
+
+    A missing file has no saved floor. A file that is present but unreadable
+    is rejected.
+    """
     path = Path(directory) / 'updates' / 'minimum-version.json'
+    if not path.exists():
+        return None
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return None
+    except (OSError, UnicodeError, ValueError) as error:
+        raise UpdateRejected(UNCHECKED, 'floor unreadable') from error
     value = data.get('minVersion') if isinstance(data, dict) else None
-    return value if isinstance(value, str) and value else None
+    if not isinstance(value, str) or not value:
+        _reject(UNCHECKED, 'floor unreadable')
+    return value
 
 
 def remember_minimum(directory, min_version):
     """Raise the revoked-below floor. An older manifest cannot lower it."""
     if not isinstance(min_version, str) or not min_version:
-        return remembered_minimum(directory)
-    current = remembered_minimum(directory)
+        try:
+            return remembered_minimum(directory)
+        except UpdateRejected:
+            return None
+    try:
+        current = remembered_minimum(directory)
+    except UpdateRejected:
+        current = None
     if current is not None and not _below(current, min_version):
         return current
     path = Path(directory) / 'updates' / 'minimum-version.json'
@@ -306,12 +321,20 @@ def remember_minimum(directory, min_version):
     return min_version
 
 
-def below_remembered_minimum(directory, version):
+def below_remembered_minimum(directory, version, installed=None):
+    """True when version is older than the floor.
+
+    A missing floor file uses the installed version. An unreadable file is rejected.
+    """
     floor = remembered_minimum(directory)
-    return floor is not None and _below(version, floor)
+    if floor is None:
+        if not isinstance(installed, str) or not installed:
+            return False
+        floor = installed
+    return _below(version, floor)
 
 
-def confirmed_manifest(document, *, version, asset, public_key=None):
+def confirmed_manifest(document, *, version, asset, public_key=None, installed=None):
     """Return the checked manifest, or raise UpdateRejected with a short message.
 
     The signature is checked before the version, file name, or hash is trusted.
@@ -367,6 +390,8 @@ def confirmed_manifest(document, *, version, asset, public_key=None):
         _reject(UNCHECKED, 'expired')
     if _below(found, minimum):
         _reject(UNCHECKED, 'below min_version')
+    # installed is the version the shop is running. Below minVersion, this release is required.
+    required = isinstance(installed, str) and bool(installed) and _below(installed, minimum)
     if schema is True:
         _reject(SCHEMA, 'database change')
     return {
@@ -377,10 +402,11 @@ def confirmed_manifest(document, *, version, asset, public_key=None):
         'sha256': digest,
         'version': found,
         'signature': signature,
+        'required': required,
     }
 
 
-def check_stored_manifest(stored, *, version, asset, public_key=None):
+def check_stored_manifest(stored, *, version, asset, public_key=None, installed=None):
     """Check a manifest dict that already includes its signature field."""
     if not isinstance(stored, dict):
         raise ValueError(UNCHECKED)
@@ -389,4 +415,5 @@ def check_stored_manifest(stored, *, version, asset, public_key=None):
         version=version,
         asset=asset,
         public_key=public_key,
+        installed=installed,
     )

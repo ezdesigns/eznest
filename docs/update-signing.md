@@ -31,7 +31,7 @@ Do the key and the signing on a computer that does not run the shop. Do not put 
 
 3. Let release automation create a **draft** and an unsigned manifest artifact. It does not publish. A published release cannot be changed, so the signed file has to be attached while the release is still a draft. Download the artifact `update-manifest-unsigned`. It names the tag, the installer SHA-256, a minimum version, and an expiry.
 
-4. Sign that file offline. `minVersion` is the oldest shop version that should move to this release. It must be the same as this release or older. Shops running something older than `minVersion` are shown this update. A release whose own version is below `minVersion` is not offered. Do not set `minVersion` above this release's version: that release would reject itself. You can change `expiresAt`. The signature covers those fields. When you omit an expiry, the tool and the release artifact both use 180 days.
+4. Sign that file offline. `minVersion` must be the same as this release or older. When you omit it, it is this release's own version. The shop compares that signed value with the version it is running: if the running version is below `minVersion`, the notice marks this update as required. An offer whose own version is below `minVersion` is rejected, so do not set `minVersion` above this release's version. You can change `expiresAt`. The signature covers those fields. When you omit an expiry, the tool and the release artifact both use 180 days.
 
    ```text
    python tools/sign_update_manifest.py sign --private C:\secure\eznest-update.key --payload C:\secure\update-manifest-unsigned.json --out C:\secure\update-manifest.json
