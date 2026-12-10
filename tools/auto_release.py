@@ -264,15 +264,53 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
     return {**state, 'reason': 'Both checked platform artifacts published.'}
 
 
+def _sha256_digest(asset):
+    digest_field = asset.get('digest') if isinstance(asset, dict) else ''
+    prefix = 'sha256:'
+    if not isinstance(digest_field, str) or not digest_field.startswith(prefix):
+        raise ReleaseError('The installer asset has no SHA-256 digest. The draft was preserved.')
+    digest = digest_field[len(prefix):].strip().lower()
+    if len(digest) != 64 or any(character not in '0123456789abcdef' for character in digest):
+        raise ReleaseError('The installer asset has no SHA-256 digest. The draft was preserved.')
+    return digest
+
+
+def _commit_on_main(github, commit):
+    """Same main read as publish. The tagged commit must be that tip or already on main."""
+    tip = github.request('GET', f'repos/{REPO}/git/ref/heads/main')['object']['sha']
+    if not isinstance(tip, str) or not SHA.fullmatch(tip) or not isinstance(commit, str) or not SHA.fullmatch(commit):
+        raise ReleaseError('The tagged commit is not on main. The draft was preserved.')
+    if tip == commit:
+        return
+    compared = github.request(
+        'GET', f'repos/{REPO}/compare/{quote(commit, safe="")}...{quote(tip, safe="")}')
+    if not isinstance(compared, dict) or compared.get('status') not in ('ahead', 'identical'):
+        raise ReleaseError('The tagged commit is not on main. The draft was preserved.')
+
+
+def _checked_build_pin(github, pin, *, version, commit, installer_sha256):
+    """BUILD.json must match the installer the same way publish checks the local pin."""
+    try:
+        receipt = json.loads(github.asset_bytes(pin).decode('utf-8'))
+    except (UnicodeError, ValueError) as error:
+        raise ReleaseError('BUILD.json could not be read. The draft was preserved.') from error
+    if (not isinstance(receipt, dict) or receipt.get('version') != version
+            or receipt.get('commit') != commit or receipt.get('sha256') != installer_sha256):
+        raise ReleaseError('Version, commit or checksum mismatch: BUILD.json.')
+
+
 def resume(github, tag):
     """Publish an existing draft. Does not create a tag or a new release."""
-    if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?', tag):
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_REF') != 'refs/heads/main':
+        raise ReleaseError('Resume publish runs from main.')
+    if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-rc\.\d+)?', tag):
         raise ReleaseError('Use an existing tag such as v1.2.3. This command does not create one.')
     commit = github.tag_commit(tag)
     if not commit:
         raise ReleaseError(
             'That tag does not exist. An admin must create it first, or a dedicated release '
             'GitHub App must be the bypass actor for ruleset 29198431. This command does not create a tag.')
+    _commit_on_main(github, commit)
     version = tag[1:]
     version_key(version)
     found = next((item for item in github.releases() if item.get('tag_name') == tag), None)
@@ -285,13 +323,13 @@ def resume(github, tag):
         'GET', f'repos/{REPO}/releases/{release_id}/assets?per_page=100')}
     signed = assets.get(SIGNED_MANIFEST)
     exe = assets.get('eznest-setup.exe')
-    if not signed or not exe:
-        raise ReleaseError('The draft needs eznest-setup.exe and update-manifest.json. It was preserved.')
-    digest_field = exe.get('digest') or ''
-    prefix = 'sha256:'
-    if not digest_field.startswith(prefix) or len(digest_field) != len(prefix) + 64:
-        raise ReleaseError('The installer asset has no SHA-256 digest. The draft was preserved.')
-    _verified_manifest(github, signed, version=version, installer_sha256=digest_field[len(prefix):])
+    pin = assets.get('BUILD.json')
+    if not signed or not exe or not pin:
+        raise ReleaseError(
+            'The draft needs eznest-setup.exe, BUILD.json, and update-manifest.json. It was preserved.')
+    installer_sha256 = _sha256_digest(exe)
+    _checked_build_pin(github, pin, version=version, commit=commit, installer_sha256=installer_sha256)
+    _verified_manifest(github, signed, version=version, installer_sha256=installer_sha256)
     github.request('PATCH', f'repos/{REPO}/releases/{release_id}', {
         'draft': False, 'prerelease': '-' in version,
         'make_latest': 'false' if '-' in version else 'true'})

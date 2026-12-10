@@ -49,7 +49,7 @@ Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescr
 Name: "onyxpc"; Description: "This PC runs ONYX"; GroupDescription: "Shop server:"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json,shop_portable_smoke.py,update_manifest_test_key.txt"
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json,tests\*,*\tests\*"
 Source: "install-shop.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-shop.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{src}\BUILD.json"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist

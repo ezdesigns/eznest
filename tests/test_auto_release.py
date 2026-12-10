@@ -45,6 +45,8 @@ class FakeGitHub:
     def request(self, method, path, data=None, **_kwargs):
         if method == 'GET' and path.endswith('git/ref/heads/main'):
             return {'object': {'sha': self.tip}}
+        if method == 'GET' and '/compare/' in path:
+            return {'status': getattr(self, 'compare_status', 'ahead')}
         if method == 'GET' and '/assets?' in path:
             return copy.deepcopy(self.assets)
         if method == 'GET' and path.endswith('/releases/7'):
@@ -237,11 +239,45 @@ class PublicationTests(unittest.TestCase):
         self.api.assets = [{'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(),
                             'digest': 'sha256:' + release.digest(exe)}]
         self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        pin = json.dumps({
+            'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
+        }).encode()
+        self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': pin})
         with patch('update_manifest.PUBLIC_KEY', self._public):
             state = release.resume(self.api, TAG)
         self.assertTrue(state['should_release'])
         self.assertEqual([item[0] for item in self.api.writes], ['PATCH'])
         self.assertFalse(self.api.rows[0]['draft'])
+
+    def test_resume_stays_on_main_and_checks_the_build_pin(self):
+        self.api.tag = COMMIT
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/feature'}):
+            with self.assertRaisesRegex(release.ReleaseError, 'main'):
+                release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.tip = OTHER
+        self.api.compare_status = 'diverged'
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main'}):
+            with self.assertRaisesRegex(release.ReleaseError, 'not on main'):
+                release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.compare_status = 'ahead'
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        self.api.rows = [{'tag_name': TAG, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
+        pin = json.dumps({'version': VERSION, 'commit': OTHER, 'sha256': release.digest(exe)}).encode()
+        self.api.assets = [
+            {'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(), 'digest': 'sha256:' + release.digest(exe)},
+            {'name': 'BUILD.json', 'id': 3, 'body': pin},
+        ]
+        self._attach_signed_manifest()
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main'}), \
+             patch('update_manifest.PUBLIC_KEY', self._public), \
+             self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
 
     def test_a_bad_update_manifest_keeps_the_draft(self):
         self.publish()
@@ -409,7 +445,14 @@ class OfflineAcceptanceTests(unittest.TestCase):
         self.assertEqual(workflow.count('contents: write'), 2)
         resume = workflow.split('  resume:', 1)[1]
         self.assertIn("github.event_name == 'workflow_dispatch'", resume)
-        self.assertIn('inputs.tag', resume)
+        self.assertIn('TAG: ${{ inputs.tag }}', resume)
+        self.assertIn('"$TAG"', resume)
+        self.assertNotIn('"${{ inputs.tag }}"', resume)
+        self.assertIn("^v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$", resume)
+        self.assertIn('refs/heads/main', resume)
+        self.assertIn('ref: main', resume)
+        for script in resume.split('run: |')[1:]:
+            self.assertNotIn('${{', script.split('\n      - ', 1)[0])
         self.assertNotIn('secrets:',workflow.split('  windows:',1)[1].split('  macos:',1)[0])
         windows=(root/'.github/workflows/windows-installer.yml').read_text(encoding="utf-8")
         self.assertIn('workflow_call:',windows)
