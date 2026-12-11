@@ -30,7 +30,11 @@ def package(app, destination):
     for path in paths:
         relative = path.relative_to(app)
         if (relative.parts[0] not in ALLOWED_ROOTS or path.is_symlink() or path.is_junction()
-                or path.name.casefold() in {'shop.json', 'output-folder.json', '.env'}
+                or 'tests' in relative.parts
+                or path.name.casefold() in {
+                    'shop.json', 'output-folder.json', '.env',
+                    'shop_portable_smoke.py', 'update_manifest_support.py',
+                    'update_manifest_test_key.txt'}
                 or path.suffix.casefold() in {'.sqlite', '.sqlite3', '.db', '.p12', '.pfx', '.pem', '.key'}):
             raise ValueError('Unexpected file in build; package only a fresh application build.')
     destination.mkdir(parents=True, exist_ok=True)

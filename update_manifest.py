@@ -3,22 +3,44 @@
 PUBLIC_KEY is the pin. The matching private key is not in this repository.
 A release with no manifest, or a manifest marked as a database change, is refused.
 The download is kept only when its hash matches the signed manifest.
+
+Ed25519 is implemented here, not with the cryptography package. That package is
+not a dependency, and adding it would pull a native library into every shop
+installer. This module is sign and verify only, and tests check it against the
+RFC 8032 vectors. The private key never lives in this file.
 """
 import hashlib
 import json
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ASSET = 'update-manifest.json'
+UNSIGNED_NAME = 'update-manifest-unsigned.json'
 MAX_BYTES = 4096
+EXPIRY_DAYS = 180
 MISSING = 'This release has no update manifest. It was not installed.'
 UNCHECKED = 'This update manifest could not be checked. It was not installed.'
 SCHEMA = 'This release changes the shop database. It was not installed.'
 
-# Pinned Ed25519 public key (32 bytes, hex). The private key stays offline.
-# Generate a key with tools/sign_update_manifest.py and replace this pin in a
-# reviewed change before signing a release. This pin has no private key here.
-PUBLIC_KEY = '037105ecc056dfc05e695f19b81095c2557b7633ec1a7320cac27bca93f8a5ae'
+# TODO(Ezven): Replace PLACEHOLDER with the 64-character hex Ed25519 public key
+# from the keypair you generate offline. See docs/update-signing.md.
+# Do not generate the private key in this repository or in CI, and do not commit it.
+# Until this pin is a real public key, every manifest fails closed and no download
+# notice is shown.
+PUBLIC_KEY = 'PLACEHOLDER'
+
+
+class UpdateRejected(ValueError):
+    """A release the shop must not offer or install. reason is a short log label."""
+
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _reject(message, reason):
+    raise UpdateRejected(message, reason)
 
 _P = 2 ** 255 - 19
 _L = 2 ** 252 + 27742317777372353535851937790883648493
@@ -177,9 +199,43 @@ def _hex_bytes(value, size):
     return bytes.fromhex(text)
 
 
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _stamp(value):
+    if not isinstance(value, str) or len(value) != 20 or not value.endswith('Z'):
+        return None
+    try:
+        parsed = datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return parsed
+
+
+def default_expiry(now=None, days=180):
+    moment = _now() if now is None else now
+    return (moment + timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _version_key(text):
+    import shop_deploy
+    return shop_deploy._numbers(text)
+
+
+def _below(version, minimum):
+    """True when version is older than minimum. Unreadable pairs are below unless identical."""
+    try:
+        return _version_key(version) < _version_key(minimum)
+    except (TypeError, ValueError):
+        return version != minimum
+
+
 def canonical(manifest):
     payload = {
         'asset': manifest['asset'],
+        'expiresAt': manifest['expiresAt'],
+        'minVersion': manifest['minVersion'],
         'schemaChange': manifest['schemaChange'],
         'sha256': manifest['sha256'],
         'version': manifest['version'],
@@ -187,13 +243,21 @@ def canonical(manifest):
     return json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
-def sign_manifest(seed, *, version, asset, sha256, schema_change):
+def sign_manifest(seed, *, version, asset, sha256, schema_change, min_version=None, expires_at=None):
     if schema_change is not True and schema_change is not False:
         raise ValueError('schema_change must be true or false.')
     if not isinstance(sha256, str):
         raise ValueError('A SHA-256 hex digest is required.')
+    if min_version is None:
+        min_version = version
+    if expires_at is None:
+        expires_at = default_expiry()
+    if not isinstance(min_version, str) or not isinstance(expires_at, str):
+        raise ValueError('min_version and expires_at are required.')
     body = {
         'asset': asset,
+        'expiresAt': expires_at,
+        'minVersion': min_version,
         'schemaChange': schema_change,
         'sha256': sha256.strip().lower(),
         'version': version,
@@ -201,47 +265,148 @@ def sign_manifest(seed, *, version, asset, sha256, schema_change):
     return {'manifest': body, 'signature': sign(seed, canonical(body)).hex()}
 
 
-def confirmed_manifest(document, *, version, asset, public_key=None):
-    """Return the checked manifest, or raise ValueError with a short message."""
+def unsigned_payload(*, version, asset, sha256, min_version=None, expires_at=None, schema_change=False):
+    """The file release automation writes. The owner signs this payload offline."""
+    if min_version is None:
+        min_version = version
+    if expires_at is None:
+        expires_at = default_expiry()
+    return {
+        'asset': asset,
+        'expiresAt': expires_at,
+        'minVersion': min_version,
+        'schemaChange': bool(schema_change),
+        'sha256': sha256.strip().lower(),
+        'version': version,
+    }
+
+
+def remembered_minimum(directory):
+    """Return the saved floor.
+
+    A missing file has no saved floor. A file that is present but unreadable
+    is rejected.
+    """
+    path = Path(directory) / 'updates' / 'minimum-version.json'
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise UpdateRejected(UNCHECKED, 'floor unreadable') from error
+    value = data.get('minVersion') if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value:
+        _reject(UNCHECKED, 'floor unreadable')
+    return value
+
+
+def remember_minimum(directory, min_version):
+    """Raise the revoked-below floor. An older manifest cannot lower it."""
+    if not isinstance(min_version, str) or not min_version:
+        try:
+            return remembered_minimum(directory)
+        except UpdateRejected:
+            return None
+    try:
+        current = remembered_minimum(directory)
+    except UpdateRejected:
+        current = None
+    if current is not None and not _below(current, min_version):
+        return current
+    path = Path(directory) / 'updates' / 'minimum-version.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.json.tmp')
+    temporary.write_text(json.dumps({'minVersion': min_version}) + '\n', encoding='utf-8')
+    temporary.replace(path)
+    return min_version
+
+
+def below_remembered_minimum(directory, version, installed=None):
+    """True when version is older than the floor.
+
+    A missing floor file uses the installed version. An unreadable file is rejected.
+    """
+    floor = remembered_minimum(directory)
+    if floor is None:
+        if not isinstance(installed, str) or not installed:
+            return False
+        floor = installed
+    return _below(version, floor)
+
+
+def confirmed_manifest(document, *, version, asset, public_key=None, installed=None):
+    """Return the checked manifest, or raise UpdateRejected with a short message.
+
+    The signature is checked before the version, file name, or hash is trusted.
+    A bad signature is rejected even when the unsigned fields look right.
+    """
     if not isinstance(document, dict) or not isinstance(version, str) or not isinstance(asset, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     manifest = document.get('manifest')
     signature = document.get('signature')
     if not isinstance(manifest, dict) or not isinstance(signature, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
     schema = manifest.get('schemaChange')
     name = manifest.get('asset')
     digest = manifest.get('sha256')
     found = manifest.get('version')
+    minimum = manifest.get('minVersion')
+    expires = manifest.get('expiresAt')
     if schema is not True and schema is not False:
-        raise ValueError(UNCHECKED)
-    if (not isinstance(name, str) or not name or name != asset or name != Path(name).name
+        _reject(UNCHECKED, 'bad signature')
+    if (not isinstance(name, str) or not name or name != Path(name).name
             or any(mark in name for mark in '/\\:')):
-        raise ValueError(UNCHECKED)
-    if not isinstance(found, str) or found != version:
-        raise ValueError(UNCHECKED)
-    if not isinstance(digest, str):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
+    if not isinstance(found, str) or not isinstance(minimum, str) or not isinstance(digest, str):
+        _reject(UNCHECKED, 'bad signature')
     digest = digest.strip().lower()
     if len(digest) != 64 or any(character not in '0123456789abcdef' for character in digest):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
+    if _stamp(expires) is None:
+        _reject(UNCHECKED, 'bad signature')
     signature = signature.strip().lower()
     if len(signature) != 128 or any(character not in '0123456789abcdef' for character in signature):
-        raise ValueError(UNCHECKED)
-    body = {'asset': name, 'schemaChange': schema, 'sha256': digest, 'version': found}
+        _reject(UNCHECKED, 'bad signature')
+    body = {
+        'asset': name,
+        'expiresAt': expires,
+        'minVersion': minimum,
+        'schemaChange': schema,
+        'sha256': digest,
+        'version': found,
+    }
     try:
         message = canonical(body)
     except UnicodeEncodeError as error:
-        raise ValueError(UNCHECKED) from error
+        raise UpdateRejected(UNCHECKED, 'bad signature') from error
     key = PUBLIC_KEY if public_key is None else public_key
     if not verify(key, message, signature):
-        raise ValueError(UNCHECKED)
+        _reject(UNCHECKED, 'bad signature')
+    if found != version:
+        _reject(UNCHECKED, 'tag mismatch')
+    if name != asset:
+        _reject(UNCHECKED, 'bad signature')
+    if _stamp(expires) <= _now():
+        _reject(UNCHECKED, 'expired')
+    if _below(found, minimum):
+        _reject(UNCHECKED, 'below min_version')
+    # installed is the version the shop is running. Below minVersion, this release is required.
+    required = isinstance(installed, str) and bool(installed) and _below(installed, minimum)
     if schema is True:
-        raise ValueError(SCHEMA)
-    return {'asset': name, 'schemaChange': False, 'sha256': digest, 'version': found, 'signature': signature}
+        _reject(SCHEMA, 'database change')
+    return {
+        'asset': name,
+        'expiresAt': expires,
+        'minVersion': minimum,
+        'schemaChange': False,
+        'sha256': digest,
+        'version': found,
+        'signature': signature,
+        'required': required,
+    }
 
 
-def check_stored_manifest(stored, *, version, asset, public_key=None):
+def check_stored_manifest(stored, *, version, asset, public_key=None, installed=None):
     """Check a manifest dict that already includes its signature field."""
     if not isinstance(stored, dict):
         raise ValueError(UNCHECKED)
@@ -250,4 +415,5 @@ def check_stored_manifest(stored, *, version, asset, public_key=None):
         version=version,
         asset=asset,
         public_key=public_key,
+        installed=installed,
     )

@@ -133,7 +133,7 @@ try {
   $version = (Get-Content (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
   Assert (Wait-ShopHealthy $version (Join-Path $app 'eznest.exe') 120) 'Installed server did not start as eznest-svc.'
   $savedShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
-  Assert (-not $savedShop.lan -and -not $savedShop.outputNetwork -and $savedShop.updates) 'Fresh setup must enable release notices, not sharing.'
+  Assert (-not $savedShop.lan -and -not $savedShop.outputNetwork -and -not $savedShop.updates) 'Fresh setup must leave release notices off, and must not enable sharing.'
   $expectedChannel = if ($version -match '-(rc|beta|alpha)\.') { 'test' } else { 'stable' }
   Assert ($savedShop.channel -eq $expectedChannel) 'Release notices must follow the installed release channel.'
   # An operator can opt out. The maintenance install below must preserve it.

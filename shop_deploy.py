@@ -7,6 +7,7 @@ import hmac
 import io
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -43,6 +44,8 @@ OUTPUT_NOTE = (
 )
 MAX_RELEASE_BYTES = 300_000_000
 MAC_UPDATE_NOTE = 'Automatic updates are unavailable on macOS. Install an approved Mac build manually; the current app stays running.'
+ACTIONS_PUBLISHER = 'github-actions[bot]'
+_LOG = logging.getLogger('eznest.update')
 _REPO = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 SHOP_UNITS = ('in', 'mm', 'cm')
 REDIRECT_HOSTS = {
@@ -175,7 +178,7 @@ def load_shop(directory):
     return {
         'onyxPc': data.get('onyxPc') is True,
         'lan': data.get('lan') is True,
-        'updates': data.get('updates', getattr(sys, 'frozen', False) and sys.platform == 'win32') is True,
+        'updates': data.get('updates') is True,
         'channel': 'test' if data.get('channel', 'test' if getattr(sys, 'frozen', False) and '-' in VERSION else 'stable') == 'test' else 'stable',
         'outputNetwork': data.get('outputNetwork') is True,
         'setupComplete': data.get('setupComplete') is True,
@@ -193,17 +196,44 @@ def load_shop(directory):
 
 
 def updates_allowed(directory=None):
-    """Installed Windows builds check releases; saved and explicit opt-outs win.
+    """Installed apps follow the Settings checkbox stored in shop.json.
 
-    Source/test launches stay offline by default. A notice never installs an
-    update. Automatic downloads still require a valid signed manifest.
+    The checkbox defaults off. Saving it is what turns checks on; the host
+    reads that flag on the next update check. EZ_NEST_UPDATES=0 forces checks
+    off even when the checkbox is on. The environment variable alone does not
+    turn checks on. A notice never installs an update.
     """
-    packaged = getattr(sys, 'frozen', False) and sys.platform == 'win32'
-    if os.environ.get('EZ_NEST_UPDATES', '1' if packaged or portable_edition() else '0') == '0':
+    if os.environ.get('EZ_NEST_UPDATES') == '0':
         return False
-    if directory is not None and not load_shop(directory)['updates']:
+    if directory is None:
         return False
-    return True
+    return load_shop(directory)['updates'] is True
+
+
+def _notice_skipped(reason):
+    """One plain line. No release body, URL, or signature bytes."""
+    _LOG.warning('Update notice skipped: %s', reason)
+
+
+def release_from_actions_bot(release):
+    """True when the release author login is github-actions[bot].
+
+    This is defense in depth only. It must not accept or reject a release.
+    EZ_NEST_RELEASE_API and a release-api file in the data directory can
+    point the feed at another repository, and any repository's Actions
+    workflow publishes as github-actions[bot]. The pinned signature is the
+    only acceptance check. An admin or a dedicated release GitHub App can
+    publish a signed release.
+    """
+    author = release.get('author') if isinstance(release, dict) else None
+    login = author.get('login') if isinstance(author, dict) else None
+    return login == ACTIONS_PUBLISHER
+
+
+def _note_publisher(release):
+    if release_from_actions_bot(release):
+        return
+    _LOG.info('Update author is not github-actions[bot]; the pinned signature is required.')
 
 
 def approve_source_root(directory, folder):
@@ -452,6 +482,13 @@ def github_repo(directory=None):
 
 
 def release_api(directory=None):
+    """Release feed URL.
+
+    EZ_NEST_RELEASE_API, or a release-api file in the data directory, replaces
+    the default GitHub feed. A redirected feed is not trusted. Any repository's
+    Actions identity is github-actions[bot], so that login is not proof. Only
+    a manifest signed by the pinned key is accepted.
+    """
     if portable_edition():
         return f'https://api.github.com/repos/{PUBLIC_DOWNLOAD_REPO}/releases?per_page=20'
     raw = os.environ.get('EZ_NEST_RELEASE_API', '').strip() or _data_line(directory, 'release-api')
@@ -656,6 +693,23 @@ def _asset_map(release):
     return assets
 
 
+def _release_not_newer(payload, current, include_prerelease):
+    """True when the feed has a release we can read and none of them is newer."""
+    releases = payload if isinstance(payload, list) else [payload]
+    saw = False
+    for release in releases:
+        if not isinstance(release, dict) or release.get('draft') or not release.get('tag_name'):
+            continue
+        if release.get('prerelease') and not include_prerelease:
+            continue
+        try:
+            is_newer(str(release['tag_name']), current)
+        except ValueError:
+            continue
+        saw = True
+    return saw
+
+
 def select_release(payload, current, include_prerelease=False):
     releases = payload if isinstance(payload, list) else [payload]
     chosen = None
@@ -674,11 +728,16 @@ def select_release(payload, current, include_prerelease=False):
     return chosen
 
 
-def signed_release_manifest(release, filename, version, opener, token, repo):
-    """Download update-manifest.json and return it when the signature checks out."""
+def signed_release_manifest(release, filename, version, opener, token, repo, installed=None):
+    """Download update-manifest.json and return it when the signature checks out.
+
+    installed is the version this shop is running. Callers must already have
+    rejected a release that was not published by github-actions[bot]. This does
+    not read the release's .sha256 file.
+    """
     asset = _asset_map(release).get(update_manifest.ASSET)
     if not isinstance(asset, dict):
-        raise ValueError(update_manifest.MISSING)
+        raise update_manifest.UpdateRejected(update_manifest.MISSING, 'missing manifest')
     url = asset.get('browser_download_url') or ''
     if not release_url_allowed(url, repo=repo):
         raise ValueError('The release file is not from the eznest releases.')
@@ -687,8 +746,9 @@ def signed_release_manifest(release, filename, version, opener, token, repo):
     try:
         document = json.loads(raw)
     except ValueError as error:
-        raise ValueError(update_manifest.UNCHECKED) from error
-    return update_manifest.confirmed_manifest(document, version=version, asset=filename)
+        raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'bad signature') from error
+    return update_manifest.confirmed_manifest(
+        document, version=version, asset=filename, installed=installed)
 
 
 # Mac package downloads still use the checksum sidecar. Shop updates use
@@ -774,27 +834,45 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
     if name != asset['name'] or Path(name).name != name:
         raise ValueError('The release file is not from the eznest releases.')
     try:
-        checked = signed_release_manifest(release, name, latest, opener, token, repo)
+        # The author login is not a gate. The installer hash below is the hash
+        # inside the signed manifest, never the release's .sha256 file.
+        _note_publisher(release)
+        checked = signed_release_manifest(release, name, latest, opener, token, repo, installed=current)
+        if update_manifest.below_remembered_minimum(directory, latest, current):
+            raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
         with _open(opener, asset['browser_download_url'], token, 120, repo) as response:
             body = _read_limited(response)
+    except update_manifest.UpdateRejected as error:
+        _notice_skipped(error.reason)
+        raise
     except (OSError, URLError, HTTPError, ValueError) as error:
         if isinstance(error, ValueError):
             raise
         raise ValueError('Could not reach the release.') from error
     import installer_update
-    pending = installer_update.stage_file(directory, latest, checked['sha256'], body, name, manifest=checked)
+    try:
+        pending = installer_update.stage_file(
+            directory, latest, checked['sha256'], body, name, manifest=checked, installed=current)
+    except ValueError as error:
+        if 'checksum' in str(error):
+            _notice_skipped('hash mismatch')
+        raise
     supported = installer_update.apply_supported(install_root)
+    required = checked.get('required') is True
     result = {
         'ok': True,
         'current': current,
         'latest': latest,
         'updated': True,
         'staged': True,
+        'required': required,
         'applyOnRestart': supported and pending['applyOnRestart'],
         'path': pending['file'],
         'message': f'{name} is checked and installs the next time eznest starts. Settings and the hot folder stay.' if supported else f'{name} is checked and saved. Automatic installation is unavailable for this installation. The current app stays running.',
         'restarting': False,
     }
+    if required:
+        result['message'] = f'{latest} is a required update. ' + result['message']
     if portable_edition() and supported:
         result['message'] = 'Download checked. Choose Update shop after saving the current job.'
     if when == 'now':
@@ -807,32 +885,24 @@ def pull_latest(directory, current, opener=None, when='restart', install_root=No
 
 
 def manual_preview_notice(release, current, repo):
-    """Link to an official unsigned preview; never download or execute it.
+    """Unsigned previews do not produce a download notice.
 
-    Only an absent manifest qualifies. A present but invalid signature must
-    remain an error, not silently downgrade to manual installation.
+    A notice is offered only by peek_latest, and only after the publisher check
+    and a signed update manifest. Kept so older callers stay quiet.
     """
-    if repo != DEFAULT_REPO or release.get('prerelease') is not True:
-        return None
-    tag = str(release.get('tag_name') or '')
-    if not re.fullmatch(r'v?\d+\.\d+\.\d+-(?:rc|beta|alpha)\.\d+', tag):
-        return None
-    assets = {a.get('name'): a for a in release.get('assets') or [] if isinstance(a, dict)}
-    if 'update-manifest.json' in assets:
-        return None
-    base = f'https://github.com/{DEFAULT_REPO}/releases/download/{tag}/'
-    if any(assets.get(name, {}).get('browser_download_url') != base + name
-           for name in ('eznest-setup.exe', 'eznest-setup.exe.sha256')):
-        return None
-    latest = tag.lstrip('v')
-    return {'ok': True, 'current': current, 'latest': latest, 'updateAvailable': True,
-            'manualUpdate': True, 'releaseUrl': f'https://github.com/{DEFAULT_REPO}/releases/tag/{tag}',
-            'message': f'{latest} is available as a testing preview. Download it on this host PC and run the installer after everyone finishes. Windows may show an unknown-publisher warning. Your shop, saved jobs and inventory stay in place.',
-            'error': None}
+    del release, current, repo
+    return None
+
+
+def _hidden_notice(current, latest, message, error):
+    return {
+        'ok': True, 'current': current, 'updateAvailable': False, 'latest': latest,
+        'message': message, 'error': error,
+    }
 
 
 def peek_latest(directory, current, opener=None):
-    """Say whether a newer release exists. This does not download the installer."""
+    """Say whether a newer signed release exists. This does not download the installer."""
     directory = Path(directory)
     if not updates_allowed(directory):
         return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': current, 'message': 'Update checks are off.', 'error': None}
@@ -850,22 +920,34 @@ def peek_latest(directory, current, opener=None):
         return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': None, 'message': 'Could not reach the release.', 'error': 'Could not reach the release.'}
     release = select_release(payload, current, include_prerelease)
     if release is None:
+        if _release_not_newer(payload, current, include_prerelease):
+            _notice_skipped('version not newer')
         return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': current, 'message': 'This is the latest release.', 'error': None}
     latest = str(release['tag_name']).lstrip('vV')
-    manual = manual_preview_notice(release, current, repo)
-    if manual:
-        return manual
     try:
+        _note_publisher(release)
         asset = choose_asset(release, repo)
         name = Path(asset['name']).name
         if name != asset['name'] or Path(name).name != name:
             raise ValueError('The release file is not from the eznest releases.')
-        signed_release_manifest(release, name, latest, opener, token, repo)
+        checked = signed_release_manifest(release, name, latest, opener, token, repo, installed=current)
+        # The floor is not saved here. Seeing a notice must not block a later fix.
+        if update_manifest.below_remembered_minimum(directory, latest, current):
+            raise update_manifest.UpdateRejected(update_manifest.UNCHECKED, 'replayed manifest')
+    except update_manifest.UpdateRejected as error:
+        _notice_skipped(error.reason)
+        return _hidden_notice(current, latest, str(error), str(error))
     except ValueError as error:
-        return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': latest, 'message': str(error), 'error': str(error)}
+        return _hidden_notice(current, latest, str(error), str(error))
     except (OSError, URLError, HTTPError, json.JSONDecodeError):
-        return {'ok': True, 'current': current, 'updateAvailable': False, 'latest': latest, 'message': 'Could not reach the release.', 'error': 'Could not reach the release.'}
-    return {'ok': True, 'current': current, 'updateAvailable': True, 'latest': latest, 'message': f'{latest} is available.', 'releaseNotes': str(release.get('body') or '')[:4000], 'error': None}
+        return _hidden_notice(current, latest, 'Could not reach the release.', 'Could not reach the release.')
+    required = checked.get('required') is True
+    message = f'{latest} is a required update.' if required else f'{latest} is available.'
+    return {
+        'ok': True, 'current': current, 'updateAvailable': True, 'latest': latest,
+        'required': required, 'message': message,
+        'releaseNotes': str(release.get('body') or '')[:4000], 'error': None,
+    }
 
 
 def read_json(value):

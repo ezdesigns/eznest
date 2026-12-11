@@ -15,6 +15,7 @@ from unittest.mock import patch
 import server
 import installer_update
 import shop_deploy
+import update_manifest_support
 from update_queue import UpdateQueue
 import test_web_mvp
 import managed_update
@@ -68,10 +69,12 @@ class UpdateQueueTests(unittest.TestCase):
         fixture = test_web_mvp.WebMvpTests()
         fixture.setUp()
         try:
-            with patch.object(server, 'UPDATE_QUEUE', UpdateQueue()), patch.object(fixture.service, 'shutdown'), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}):
+            with patch.object(server, 'UPDATE_QUEUE', UpdateQueue()), patch.object(fixture.service, 'shutdown'), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
+                 patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
                 shop_deploy.save_shop(server.WORK, False, False, updates=True)
                 payload = b'MZ synthetic installer'
-                pending = installer_update.stage_file(server.WORK, '99.0.0', hashlib.sha256(payload).hexdigest(), payload, 'eznest-setup.exe')
+                manifest = update_manifest_support.stored_manifest(payload, '99.0.0', 'eznest-setup.exe')
+                pending = installer_update.stage_file(server.WORK, '99.0.0', hashlib.sha256(payload).hexdigest(), payload, 'eznest-setup.exe', manifest=manifest)
                 request = {'ticket': 'a'*32, 'sha256': pending['sha256']}
                 def post(path, data, token=True):
                     headers = {'Content-Type': 'application/json'}
@@ -111,9 +114,11 @@ class UpdateQueueTests(unittest.TestCase):
         fixture = test_web_mvp.WebMvpTests()
         fixture.setUp()
         try:
-            with patch.object(server, 'UPDATE_QUEUE', UpdateQueue()), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}):
+            with patch.object(server, 'UPDATE_QUEUE', UpdateQueue()), patch.dict(os.environ, {'EZ_NEST_UPDATES': '1'}), \
+                 patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC):
                 shop_deploy.save_shop(server.WORK, False, False, updates=True)
-                pending = installer_update.stage_file(server.WORK, '99.0.0', hashlib.sha256(b'MZ').hexdigest(), b'MZ', 'eznest-setup.exe')
+                manifest = update_manifest_support.stored_manifest(b'MZ', '99.0.0', 'eznest-setup.exe')
+                pending = installer_update.stage_file(server.WORK, '99.0.0', hashlib.sha256(b'MZ').hexdigest(), b'MZ', 'eznest-setup.exe', manifest=manifest)
                 data = {'ticket':'a'*32, 'sha256':pending['sha256']}
                 def post(path):
                     return json.load(urlopen(Request(fixture.url()+path, data=json.dumps(data).encode(), headers={'X-EZ-Token':server.TOKEN})))

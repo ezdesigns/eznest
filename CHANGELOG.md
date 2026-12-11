@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 keep the old unsigned notice until they install this fix.
+
 ## 1.0.0-rc.11
 
 - New Windows installations check for updates automatically. Preview installations follow preview releases; saved channel choices and opt-outs are preserved.

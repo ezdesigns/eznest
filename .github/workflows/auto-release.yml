@@ -1,6 +1,12 @@
 name: Automatic dual-platform release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing v* tag. An admin must create it first. This job does not create tags.'
+        required: true
+        type: string
   pull_request:
     paths:
       - '.github/workflows/auto-release.yml'
@@ -192,3 +198,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/auto_release.py publish --assets release-assets
+      # The job leaves a draft until the owner attaches a signed
+      # update-manifest.json. Published releases are immutable, so the file
+      # has to be on the draft before this job publishes. A dedicated GitHub
+      # App should be the bypass actor for tag ruleset 29198431; admins own
+      # v* tags. The private signing key stays offline.
+      - name: Save the unsigned manifest for offline signing
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-manifest-unsigned
+          path: release-assets/update-manifest-unsigned.json
+          if-no-files-found: ignore
+
+  # Re-run only after update-manifest.json is on the existing draft.
+  # Tag ruleset 29198431 is admin-bypass only, so this job does not create a tag.
+  # Dispatch it from main. The environment protection rules are unchanged.
+  resume:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: eznest-release
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Resume publish runs from main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Resume publish runs from main."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Publish the existing draft when its signed manifest verifies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+            echo "Resume publish needs an existing version tag."
+            exit 1
+          fi
+          python tools/auto_release.py resume --tag "$TAG"

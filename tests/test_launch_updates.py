@@ -20,7 +20,8 @@ class LaunchUpdateTests(unittest.TestCase):
     def test_fresh_windows_defaults_and_existing_opt_out(self):
         with tempfile.TemporaryDirectory() as folder, patch('shop_deploy.sys.frozen',True,create=True), patch('shop_deploy.sys.platform','win32'), patch.dict(os.environ):
             os.environ.pop('EZ_NEST_UPDATES',None)
-            self.assertTrue(shop_deploy.updates_allowed(folder))
+            self.assertFalse(shop_deploy.load_shop(folder)['updates'])
+            self.assertFalse(shop_deploy.updates_allowed(folder))
             self.assertEqual(shop_deploy.load_shop(folder)['channel'],'test')
             data=Path(folder)/'shop.json'
             data.write_text(json.dumps({'updates':False,'channel':'stable','printer':'Saved printer'}))
@@ -35,11 +36,15 @@ class LaunchUpdateTests(unittest.TestCase):
     def test_preview_notice_never_downloads_or_stages_an_unsigned_executable(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{'EZ_NEST_UPDATES':'1'}), patch('shop_deploy.sys.platform','win32'):
             shop_deploy.save_shop(folder,False,False,updates=True,channel='test')
-            pages={shop_deploy.RELEASE_API:json.dumps([preview()]).encode()}
-            result=shop_deploy.peek_latest(folder,'1.0.0-rc.10',ScriptedOpener(pages))
-            self.assertTrue(result['updateAvailable'])
-            self.assertTrue(result['manualUpdate'])
-            self.assertEqual(result['releaseUrl'],'https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.99')
+            release=preview()
+            release['author']={'login':'github-actions[bot]'}
+            pages={shop_deploy.RELEASE_API:json.dumps([release]).encode()}
+            with self.assertLogs('eznest.update',level='WARNING') as logs:
+                result=shop_deploy.peek_latest(folder,'1.0.0-rc.10',ScriptedOpener(pages))
+            self.assertFalse(result['updateAvailable'])
+            self.assertNotIn('manualUpdate',result)
+            self.assertNotIn('releaseUrl',result)
+            self.assertIn('Update notice skipped: missing manifest',logs.output[0])
             self.assertFalse((Path(folder)/'updates').exists())
             with self.assertRaisesRegex(ValueError,'no update manifest'):
                 shop_deploy.pull_latest(folder,'1.0.0-rc.10',opener=ScriptedOpener(pages))
@@ -58,27 +63,5 @@ class LaunchUpdateTests(unittest.TestCase):
                 self.assertIsNone(shop_deploy.manual_preview_notice(release,'1.0.0','ezdesigns/eznest'))
         self.assertIsNone(shop_deploy.manual_preview_notice(base,'1.0.0','someone/mirror'))
 
-    def test_browser_host_has_manual_link_and_designers_cannot_install(self):
-        import test_web_mvp
-        from playwright.sync_api import sync_playwright,expect
-        helper=test_web_mvp.WebMvpTests();helper.setUp()
-        try:
-            with sync_playwright() as pw:
-                browser,page=helper.open_page(pw)
-                try:
-                    info=shop_deploy.manual_preview_notice(preview(),'1.0.0-rc.10','ezdesigns/eznest')
-                    info.update(localPC=True,managedSupported=False,portableSupported=False)
-                    page.route('**/api/update*',lambda route: route.fulfill(json=info))
-                    page.click('#settings-open')
-                    page.evaluate('info => showUpdate(info)',info)
-                    page.locator('#settings-updates').evaluate('el => el.open = true')
-                    expect(page.locator('#update-release')).to_be_visible()
-                    expect(page.locator('#update')).to_be_hidden()
-                    expect(page.locator('#shop-update-action')).to_be_visible()
-                    self.assertEqual(page.locator('#update-release').get_attribute('href'),info['releaseUrl'])
-                    info['localPC']=False;page.evaluate('info => showUpdate(info)',info)
-                    expect(page.locator('#update-release')).to_be_hidden()
-                    expect(page.locator('#shop-update-action')).to_be_hidden()
-                    expect(page.locator('#shop-update-message')).to_contain_text('host PC')
-                finally:browser.close()
-        finally:helper.tearDown()
+    def test_unsigned_preview_does_not_offer_a_download_link(self):
+        self.assertIsNone(shop_deploy.manual_preview_notice(preview(),'1.0.0-rc.10','ezdesigns/eznest'))

@@ -16,9 +16,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import installer_update
 import material_inventory
+import update_manifest
+import update_manifest_support
 
 
 def main():
+    if getattr(sys, 'frozen', False):
+        raise SystemExit('shop_portable_smoke.py is a source rehearsal. It is not part of an installed app.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zip', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
@@ -85,7 +89,17 @@ def main():
                 if broken and item.filename == 'eznest.exe': payload = b'not an executable'
                 candidate.writestr(item, payload)
         payload = target.read_bytes()
-        pending = installer_update.stage_file(data, version, hashlib.sha256(payload).hexdigest(), payload, 'eznest-shop-windows.zip')
+        # The packaged app verifies this signature with its pinned public key.
+        # PLACEHOLDER rejects every manifest, so the rehearsal cannot apply an
+        # update until that pin is a real key. The test vector below is only
+        # for a build whose pin is the published test key.
+        previous = update_manifest.PUBLIC_KEY
+        update_manifest.PUBLIC_KEY = update_manifest_support.PUBLIC
+        try:
+            manifest = update_manifest_support.stored_manifest(payload, version, 'eznest-shop-windows.zip')
+            pending = installer_update.stage_file(data, version, hashlib.sha256(payload).hexdigest(), payload, 'eznest-shop-windows.zip', manifest=manifest)
+        finally:
+            update_manifest.PUBLIC_KEY = previous
         pending['applyOnRestart'] = False
         installer_update.write_json(data/'updates'/'pending.json', pending)
 
