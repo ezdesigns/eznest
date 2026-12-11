@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import nest_counter as counter
@@ -36,6 +37,28 @@ class CounterTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda i: counter.record(self.root, f'{i:032x}'), list(range(50))*2))
         self.assertEqual(counter.status(self.root)['completedNests'], 50)
+
+    def test_concurrent_writer_queues_before_opening_database(self):
+        counter.record(self.root, 'a'*32)
+        started = threading.Event()
+        connect = sqlite3.connect
+        def immediate_connect(path, **kwargs):
+            return connect(path, timeout=0)
+        def writer():
+            started.set()
+            counter.record(self.root, 'b'*32)
+        with patch.object(counter.sqlite3, 'connect', side_effect=immediate_connect) as opened:
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                with counter.database(self.root):
+                    future = pool.submit(writer)
+                    self.assertTrue(started.wait(2))
+                    with self.assertRaises(concurrent.futures.TimeoutError):
+                        future.result(timeout=0.1)
+                    # A competing writer must not open a connection and fail
+                    # with SQLITE_BUSY while this transaction owns the lock.
+                    self.assertEqual(opened.call_count, 1)
+                future.result(timeout=5)
+        self.assertEqual(counter.snapshot(self.root)['completedNests'], 2)
 
     def test_update_and_rollback_preserve_count_jobs_stock_and_identity(self):
         app = self.root/'App'; app.mkdir()

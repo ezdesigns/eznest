@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import threading
 import uuid
 
 SCHEMA = 'eznest-count/1'
+_DATABASE_LOCK = threading.RLock()
 DISCLOSURE = ('Ez Nest automatically sends this completed-nest total and a random installation ID '
               'to OUTPUT for the public Ez Nest counter. No files, filenames, customer details, '
               'or inventory are included. Nesting works offline.')
@@ -17,6 +19,17 @@ DISCLOSURE = ('Ez Nest automatically sends this completed-nest total and a rando
 
 @contextmanager
 def database(directory):
+    # All designers and the reporter share one host process. Queue its brief
+    # transactions before opening SQLite, rather than letting competing busy
+    # handlers starve a writer on slower Windows disks. SQLite still protects
+    # against a separate process; no network work is performed under this lock.
+    with _DATABASE_LOCK:
+        with _database(directory) as db:
+            yield db
+
+
+@contextmanager
+def _database(directory):
     path = Path(directory) / 'nest-counter.sqlite3'
     db = sqlite3.connect(path, timeout=2)
     try:
