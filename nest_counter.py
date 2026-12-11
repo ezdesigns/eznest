@@ -45,7 +45,15 @@ def record(directory, run_id, previous_id=None):
 
 def reporting_allowed(directory):
     # Existing explicit privacy choices remain effective; no OUTPUT account is linked.
-    if os.environ.get('EZ_NEST_OUTPUT_UPLOADS') == '0' or os.environ.get('EZ_NEST_DEV') == '1':
+    choice = os.environ.get('EZ_NEST_COUNTER_UPLOADS', '')
+    if choice == '0' or os.environ.get('EZ_NEST_DEV') == '1':
+        return False
+    # An owner can enable counts alone while keeping all OUTPUT activity off.
+    if choice == '1':
+        return True
+    # Local-only's default OUTPUT gate is not a choice about community counts.
+    # The launcher uses local-default only when it did not inherit an opt-out.
+    if os.environ.get('EZ_NEST_OUTPUT_UPLOADS') == '0' and choice != 'local-default':
         return False
     path = Path(directory) / 'telemetry.sqlite3'
     if path.exists():

@@ -15,6 +15,9 @@ import server
 
 class CounterTests(unittest.TestCase):
     def setUp(self):
+        self.environment = patch.dict(os.environ, {'EZ_NEST_COUNTER_UPLOADS': ''})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -86,6 +89,23 @@ class CounterTests(unittest.TestCase):
             for bad in ({}, {'schema':counter.SCHEMA,'acceptedNests':True}, {'schema':counter.SCHEMA,'acceptedNests':0}):
                 with self.assertRaises(ValueError): counter.send_once(self.root, send=lambda _:bad)
         self.assertEqual(counter.snapshot(self.root)['acknowledged'], 0)
+
+    def test_count_permission_is_separate_from_output_activity(self):
+        with patch.dict(os.environ, {'EZ_NEST_DEV':'0', 'EZ_NEST_OUTPUT_UPLOADS':'0', 'EZ_NEST_COUNTER_UPLOADS':'1'}):
+            self.assertTrue(counter.reporting_allowed(self.root))
+            self.assertEqual(os.environ['EZ_NEST_OUTPUT_UPLOADS'], '0')
+            with patch.dict(os.environ, {'EZ_NEST_DEV':'1'}):
+                self.assertFalse(counter.reporting_allowed(self.root))
+        with patch.dict(os.environ, {'EZ_NEST_DEV':'0', 'EZ_NEST_COUNTER_UPLOADS':'0'}):
+            self.assertFalse(counter.reporting_allowed(self.root))
+
+    def test_local_default_still_respects_a_saved_privacy_choice(self):
+        with patch.dict(os.environ, {'EZ_NEST_DEV':'0', 'EZ_NEST_OUTPUT_UPLOADS':'0', 'EZ_NEST_COUNTER_UPLOADS':'local-default'}):
+            self.assertTrue(counter.reporting_allowed(self.root))
+            with closing(sqlite3.connect(self.root/'telemetry.sqlite3')) as db, db:
+                db.execute('CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT)')
+                db.execute('INSERT INTO metadata VALUES(?,?)', ('output_consent', json.dumps({'revision':1,'enabled':False})))
+            self.assertFalse(counter.reporting_allowed(self.root))
 
     def test_long_offline_backlog_drains_in_bounded_cumulative_reports(self):
         with counter.database(self.root) as db:

@@ -66,6 +66,8 @@ def main():
         args.isolated = True
         # Local use keeps OUTPUT/LAN off, but can notify about new releases.
         # Explicit EZ_NEST_UPDATES=0 and saved opt-outs still take precedence.
+        if os.environ.get('EZ_NEST_OUTPUT_UPLOADS') != '0':
+            os.environ.setdefault('EZ_NEST_COUNTER_UPLOADS', 'local-default')
         os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '0'
         os.environ['EZ_NEST_LOCAL_ID'] = hashlib.sha256(os.path.normcase(str(args.data_dir.resolve())).encode()).hexdigest()
     else:
@@ -136,6 +138,7 @@ def main():
         prepare(data)
         os.environ['EZ_NEST_UPDATES'] = '0'
         os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '0'
+        os.environ['EZ_NEST_COUNTER_UPLOADS'] = '0'
     saved = load_shop(data)
     if args.lan:
         import shop_auth

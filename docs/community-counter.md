@@ -17,7 +17,7 @@ update and can destroy local history.
 
 ## Automatic public total
 
-The welcome and shop dialogs disclose automatic reporting. There is no new
+The welcome and privacy screens disclose automatic reporting. There is no new
 opt-in switch and no OUTPUT account, pairing or stock-sharing requirement.
 Reports contain exactly `schema: eznest-count/1`, a random UUID `installationId`,
 and cumulative integer `completedNests`. They go to
@@ -28,6 +28,11 @@ can see request IPs. No artwork, filenames, customer details or stock are sent.
 Existing `EZ_NEST_OUTPUT_UPLOADS=0` and explicitly revoked OUTPUT reporting
 choices remain respected. Source development (`EZ_NEST_DEV=1`) never reports.
 This does not enable or change OUTPUT activity/stock sharing or account linking.
+The local-only launcher's default OUTPUT-off mode permits counts, while still
+respecting saved privacy choices and inherited opt-outs. An owner can explicitly
+set `EZ_NEST_COUNTER_UPLOADS=1` to enable counts alone without changing those
+activity settings; `0` disables counts. Development and shop-test modes never
+report, including when they inherit the counts-only enable flag.
 
 One host reports for all designers. Networking runs outside nest/job locks;
 offline failures retry with backoff, retaining the local count. Cumulative

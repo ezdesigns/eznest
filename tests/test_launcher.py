@@ -34,6 +34,21 @@ class LauncherTests(unittest.TestCase):
                     launcher.main()
                 probe.assert_not_called()
 
+    def test_local_counts_default_and_explicit_choices(self):
+        import nest_counter
+        for output_gate, count_gate, allowed in [('', '', True), ('0', '', False), ('0', '1', True), ('', '0', False)]:
+            with self.subTest(output=output_gate, counter=count_gate), tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'LOCALAPPDATA':tmp, 'EZ_NEST_DEV':'0', 'EZ_NEST_OUTPUT_UPLOADS':output_gate}), patch.object(sys, 'argv', ['eznest', '--local-only', '--no-browser']), patch.object(launcher, 'urlopen', side_effect=URLError('down')), patch('server.serve'):
+                os.environ.pop('EZ_NEST_COUNTER_UPLOADS', None)
+                if count_gate:
+                    os.environ['EZ_NEST_COUNTER_UPLOADS'] = count_gate
+                saved = server.HOST, server.LAN, server.PORT
+                try:
+                    self.assertEqual(launcher.main(), 0)
+                    self.assertEqual(nest_counter.reporting_allowed(Path(tmp)/'eznest-local'), allowed)
+                    self.assertEqual(os.environ['EZ_NEST_OUTPUT_UPLOADS'], '0')
+                finally:
+                    server.HOST, server.LAN, server.PORT = saved
+
     def test_local_only_uses_user_folder_and_disables_sharing(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'LOCALAPPDATA': tmp, 'EZ_NEST_OUTPUT_UPLOADS': '1', 'EZ_NEST_UPDATES': '1'}), patch.object(sys, 'argv', ['eznest', '--local-only', '--no-browser']), patch.object(launcher, 'urlopen', side_effect=URLError('down')), patch('server.serve') as serve, patch('installer_update.handoff_if_pending', return_value=False):
             saved = server.HOST, server.LAN, server.PORT
@@ -127,9 +142,10 @@ class LauncherTests(unittest.TestCase):
             server.HOST, server.LAN, server.PORT = saved
 
     def test_shop_test_disables_inherited_output_upload_gate(self):
-        with patch.dict(os.environ, {'EZ_NEST_OUTPUT_UPLOADS': '1'}), patch('shop_test.prepare'):
+        with patch.dict(os.environ, {'EZ_NEST_OUTPUT_UPLOADS': '1', 'EZ_NEST_COUNTER_UPLOADS':'1'}), patch('shop_test.prepare'):
             self._launch(['--shop-test', '--no-browser'])
             self.assertEqual(os.environ['EZ_NEST_OUTPUT_UPLOADS'], '0')
+            self.assertEqual(os.environ['EZ_NEST_COUNTER_UPLOADS'], '0')
 
     def test_lan_flag_opens_the_shop_network(self):
         host, lan = self._launch(['--lan', '--no-browser'], pin='12345678')
