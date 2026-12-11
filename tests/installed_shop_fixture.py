@@ -9,10 +9,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import job_drafts
 import material_inventory as inventory
 import shop_members as members
+import nest_counter
+import telemetry
 
 
 def seed(data):
     data = Path(data)
+    # Never publish synthetic fixture counts, including from a restarted
+    # service whose environment does not inherit the test runner's flags.
+    with telemetry.database(data) as db:
+        db.execute('INSERT OR REPLACE INTO metadata(key,value) VALUES(?,?)',
+                   ('output_consent', json.dumps({'enabled': False, 'revision': 1})))
+    nest_counter.record(data, 'a' * 32)
+    nest_counter.record(data, 'b' * 32, 'a' * 32)
+    nest_counter.record(data, 'c' * 32)
     shop = members.create(data, 'Installer acceptance shop')
     joined = members.join(data, members.invite(data)['code'], 'Test designer', 'fixture')
     revoked = members.join(data, members.invite(data)['code'], 'Removed designer', 'fixture')
@@ -37,7 +47,7 @@ def seed(data):
         'fields': {'material': 'acceptance-roll', 'nesting-effort': '5'}, 'assets': {key: artwork}})
     return {'shop': shop['id'], 'member': joined['member'], 'token': joined['token'],
             'revokedToken': revoked['token'], 'inventory': inventory.read(data),
-            'draft': job_drafts.public(workspace),
+            'draft': job_drafts.public(workspace), 'counter': nest_counter.snapshot(data),
             'files': {str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest()
                       for p in workspace.rglob('*') if p.is_file()}}
 
@@ -49,6 +59,7 @@ def check(data, expected):
     assert members.member(data, expected['revokedToken']) is None, 'Revoked access was restored'
     assert len(members.status(data, admin=True)['members']) == 1, 'Membership changed'
     assert inventory.read(data) == expected['inventory'], 'Stock or reservations changed'
+    assert nest_counter.snapshot(data) == expected['counter'], 'Nest count or installation identity changed'
     workspace = data / 'designers' / ('member-' + expected['member']['id'])
     assert job_drafts.public(workspace) == expected['draft'], 'Saved upload changed'
     for name, digest in expected['files'].items():

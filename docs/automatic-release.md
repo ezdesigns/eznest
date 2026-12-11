@@ -22,7 +22,9 @@ A subsequent version-bump PR activates the build path; existing versions remain 
   source/version pin and an actual fresh install on the disposable Windows VM.
   The owner approved **rc.9** on 2026-11-12, **rc.10** on 2026-11-18 and **rc.11** on 2026-12-09 as
   unsigned Windows testing previews. These support manual installation; Windows may show an unknown-publisher
-  warning. The planner explicitly identifies those three versions, and missing output or
+  warning. The rc.12 release PR proposes the same manual-install exception and must
+  receive owner approval before merge/publication. The planner explicitly identifies
+  rc.9 through rc.12; missing output or
   any other version requires trusted Authenticode signing. Future release candidates
   do not inherit this exception. The installed one-click updater's signature and
   signed-manifest protections are unchanged. The old tag-only publisher
