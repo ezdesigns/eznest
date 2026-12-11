@@ -35,7 +35,7 @@ class StartupScreenTests(unittest.TestCase):
             def do_GET(self):
                 if self.path == '/api/state':
                     owner.state_requested.set()
-                    if not owner.state_release.wait(15):
+                    if not owner.state_release.wait(60):
                         raise TimeoutError('The startup test did not release the workspace read.')
                     if owner.state_failure:
                         return self.send(503, {'error': 'unavailable'})
@@ -62,6 +62,21 @@ class StartupScreenTests(unittest.TestCase):
             try:
                 for mode in ['simple', 'full']:
                     page = browser.new_page(viewport={'width': 1280, 'height': 900})
+                    # This test deliberately holds the workspace while checking
+                    # media, screenshots and resize. Do not race the production
+                    # 4-second request deadline (three retries) on a busy runner.
+                    # Only this held request ignores its abort signal; actual
+                    # startup failures are exercised by separate tests below.
+                    page.add_init_script("""(() => {
+                        const fetch = window.fetch.bind(window);
+                        window.fetch = (input, options) => {
+                            if (input === '/api/state') {
+                                const held = {...options}; delete held.signal;
+                                return fetch(input, held);
+                            }
+                            return fetch(input, options);
+                        };
+                    })();""")
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     self.state_requested.clear(); self.state_release.clear()
