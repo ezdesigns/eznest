@@ -82,6 +82,11 @@ class DesignerJobTests(unittest.TestCase):
         self.assertEqual(self.request('Alice','/api/solve',a)[0],200)
         self.assertEqual(self.request('Bob','/api/solve',b)[0],200)
         alice=self.wait_ready('Alice');bob=self.wait_ready('Bob')
+        for name in ('Alice', 'Bob', None):
+            code, counter = self.request(name, '/api/nest-counter')
+            self.assertEqual(code, 200)
+            self.assertEqual(counter['completedNests'], 2)
+            self.assertNotIn('installationId', counter)
         self.assertNotEqual(alice['id'],bob['id'])
         self.assertNotEqual(alice['job']['parts'][0]['documentId'],bob['job']['parts'][0]['documentId'])
         self.assertEqual(self.request(None,'/api/state')[1],{'status':'idle'})
@@ -98,6 +103,7 @@ class DesignerJobTests(unittest.TestCase):
                 if key[0]==self.root:del job_workspaces._workspaces[key]
         self.assertEqual(self.request('Alice','/api/state')[1]['id'],alice['id'])
         self.assertEqual(self.request('Bob','/api/state')[1]['id'],bob['id'])
+        self.assertEqual(self.request('Alice','/api/nest-counter')[1]['completedNests'],2)
         self.assertEqual(self.request('Bob','/api/work/discard',{})[0],200)
         self.assertEqual(self.request('Bob','/api/state')[1],{'status':'idle'})
         self.assertEqual(self.request('Alice','/api/state')[1]['id'],alice['id'])

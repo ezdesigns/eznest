@@ -89,6 +89,7 @@ window.EZNShop = (() => {
     node('span', 'Want to earn more?', pitchTitle);
     node('p', 'Check out OUTPUT. Take on more jobs without buying more equipment. You keep the customer. Or get paid to print for other shops.', pitch);
     const actions = node('div', '', content); actions.className = 'tour-actions';
+    node('p', 'Ez Nest automatically shares a completed-nest count for the public website total. No files, customer details or inventory are sent.', content).className = 'team-counter-note';
     button('Continue', endTour, actions).id = 'tour-next';
     const link = node('a', 'Use OUTPUT', actions); link.id = 'tour-output-link'; link.href = 'https://output.jeezlabs.io/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
     heading.tabIndex = -1; heading.focus({preventScroll:true}); dialog.scrollTop = 0;
@@ -197,6 +198,15 @@ window.EZNShop = (() => {
     reset(session.shopIdentity?.name || 'Your shop');
     node('p', 'Everyone in this shop uses the same materials.', content);
     const shop = await request('/api/shop-members');
+    const counter = node('section', '', content); counter.className = 'team-nest-counter';
+    node('h3', 'Nests completed', counter);
+    const total = node('strong', 'Loading…', counter);
+    try {
+      const stats = await request('/api/nest-counter');
+      total.textContent = Number(stats.completedNests).toLocaleString();
+      node('p', 'Across your shop · since ' + new Date(stats.startedAt).toLocaleDateString(), counter);
+      node('p', stats.reporting === 'paused' ? 'Public reporting is paused by this computer’s existing privacy settings.' : 'This count automatically contributes to the public Ez Nest total. No files, customer details or inventory are sent.', counter).className = 'team-counter-note';
+    } catch { total.textContent = 'Unavailable'; }
     node('h3', 'People', content);
     if (!shop.members?.length) node('p', 'No one has joined yet.', content);
     for (const member of shop.members || []) {

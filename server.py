@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import ssl
 import workload
+import nest_counter
 import output_gate
 import output_pairing
 import output_link
@@ -373,6 +374,11 @@ def finish_search(payload):
         if check: job_state()['manifest']['outputCheck']=check
     if job_state().get('status') == 'ready':
         record_telemetry('nest.created')
+        try:
+            nest_counter.record(WORK, job_state()['id'], (incumbent or {}).get('id'))
+            job_state().pop('counterWarning', None)
+        except Exception:
+            job_state()['counterWarning'] = 'Your layout is ready, but the shop counter could not be saved.'
     persist_state()
 
 
@@ -720,6 +726,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, info)
             except (OSError, sqlite3.Error):
                 return self.send(503, {'error': 'Local activity is unavailable. Check disk space and folder permissions.'})
+        if path == '/api/nest-counter':
+            try:
+                return self.send(200, nest_counter.status(WORK))
+            except (OSError, sqlite3.Error):
+                return self.send(503, {'error': 'Shop counter unavailable. Your jobs and inventory are unaffected.'})
         if path in ('/api/telemetry', '/api/telemetry/events', '/api/telemetry/output'):
             if not self.loopback_client() or not self.token_ok():
                 return self.send(403, {'error': 'Local session required for job tracking.'})
@@ -1636,6 +1647,8 @@ def serve(open_browser=False, page='/'):
     update_stop = threading.Event()
     sender_thread = threading.Thread(target=telemetry_sender.run, args=(WORK, update_stop, telemetry_paused), daemon=True)
     sender_thread.start()
+    counter_thread = threading.Thread(target=nest_counter.run, args=(WORK, update_stop, telemetry_paused), daemon=True)
+    counter_thread.start()
     stock_thread = threading.Thread(target=stock_output.run, args=(WORK, update_stop, telemetry_paused), daemon=True)
     stock_thread.start()
     threading.Thread(target=output_gate.run, args=(WORK, update_stop), daemon=True).start()
@@ -1658,6 +1671,7 @@ def serve(open_browser=False, page='/'):
         service.server_close()
         sender_thread.join(timeout=12)
         stock_thread.join(timeout=12)
+        counter_thread.join(timeout=6)
 
 
 if __name__ == '__main__':
