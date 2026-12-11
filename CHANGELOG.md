@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.0.0-rc.12
+
+- Show a small completed-nest counter beneath the workspace, shared by designers using the same host. Count successful new layouts once; improvements, reloads and repeated saves do not add counts. Tracking starts with this version, without estimating older work.
+- Keep the count and random installation identity in the shop data folder so updates and rollbacks preserve them alongside jobs, inventory and designer sign-ins. Installer acceptance now checks this explicitly.
+- Automatically report only the completed-nest total and random installation ID to OUTPUT's community counter. No artwork, filenames, customer details, jobs or inventory are transmitted. Existing explicit privacy choices remain effective; offline use continues normally. OUTPUT accounts and activity/stock sharing are separate.
+- Serialize simultaneous designer completions to prevent counter database lock failures on Windows. Keep the eznest wordmark lowercase.
+- Windows is an unsigned manual-install testing preview; Windows may show an unknown-publisher warning. Protected one-click update checks remain unchanged. Update the existing host without uninstalling or moving its data folder, then refresh designer browsers.
+
 ## 1.0.0-rc.11
 
 - New Windows installations check for updates automatically. Preview installations follow preview releases; saved channel choices and opt-outs are preserved.

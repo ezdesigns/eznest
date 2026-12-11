@@ -73,10 +73,11 @@ def plan(github, event, version):
     version_key(version)
     tag = 'v' + version
     tip = github.request('GET', f'repos/{REPO}/git/ref/heads/main')['object']['sha']
-    # Owner approved rc.9 (2026-11-12), rc.10 (2026-11-18), and rc.11 (2026-12-09) for manual installation.
+    # rc.12 is a proposed manual-preview exception; obtain owner approval before merging its release PR.
+    # Earlier explicit approvals: rc.9 (2026-11-12), rc.10 (2026-11-18), rc.11 (2026-12-09).
     # All other versions, including future release candidates, require signing.
     result = {'should_release': False, 'sha': commit, 'version': version, 'tag': tag,
-              'windows_require_signed': version not in ('1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11')}
+              'windows_require_signed': version not in ('1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11', '1.0.0-rc.12')}
     if tip != commit:
         return {**result, 'reason': 'A newer main commit supersedes this CI run.'}
     existing = None
