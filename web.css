@@ -939,6 +939,7 @@ body[data-step="sent"] #inventory-open { display: block; }
 #max-output-dialog.output-brand > p { color:#526173; line-height:1.7; }
 .output-brand .output-points { padding:8px 0 8px 20px !important; list-style:disc !important; color:#526173; }
 .output-brand .output-actions { display:grid; gap:14px; }
+#max-output-dialog .output-actions { margin-top:16px; }
 .output-brand .output-next { font-size:12px !important; color:#526173; margin:0 !important; }
 #setup-shop[data-mode=connect] h2 { font-size:30px; }
 #setup-shop[data-mode=connect] .output-benefits { display:none; }
