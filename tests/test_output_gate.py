@@ -323,7 +323,7 @@ class GateTests(unittest.TestCase):
                     context.route('https://output.jeezlabs.io/**', lambda route: route.fulfill(body='OUTPUT pilot'))
                     with context.expect_page() as opened:
                         page.click('#output-dot')
-                    opened.value.wait_for_url('https://output.jeezlabs.io/outpost/ez-nest')
+                    opened.value.wait_for_url('https://output.jeezlabs.io/waitlist')
                     self.assertIsNone(opened.value.evaluate('window.opener'))
                     opened.value.close()
                     expect(page.locator('#setup-shop')).to_be_hidden()

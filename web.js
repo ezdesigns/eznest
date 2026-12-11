@@ -4116,15 +4116,11 @@ const inventoryPanel = EZNInventoryPanel.create({
 for (const id of ['thru-name', 'kiss-name']) $(id).addEventListener('input', renderCutLineNote);
 renderCutLineNote();
 
-// Header status circle: click reuses the existing connect flow (or the connected menu).
+// An unlinked computer does not tell us whether its user has an OUTPUT account.
+// Start at the waitlist, where existing users can choose the sign-in path.
+// Opening either page must never start pairing or enable sharing.
 $('output-dot')?.addEventListener('click', event => {
   event.stopPropagation();
   const paired = ['connected', 'stale'].includes(outputLink?.state);
-  if (!paired && outputLinkLocal && outputLink?.canPair && !outputSharing?.paused) {
-    openOutputLinkForm(event);
-    startBrowserConnection();
-  } else {
-    // Viewing the connection page never overrides a disabled connection or sharing.
-    window.open('https://output.jeezlabs.io/outpost/ez-nest', '_blank', 'noopener,noreferrer');
-  }
+  window.open(paired ? 'https://output.jeezlabs.io/outpost/ez-nest' : OUTPUT_WAITLIST_URL, '_blank', 'noopener,noreferrer');
 });
