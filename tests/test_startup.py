@@ -23,6 +23,7 @@ class StartupScreenTests(unittest.TestCase):
         import server
         owner = self
         self.state_release = threading.Event(); self.state_release.set()
+        self.session_release = threading.Event(); self.session_release.set()
         self.state_requested = threading.Event()
         self.state_failure = False
         class StartupHandler(server.Handler):
@@ -33,6 +34,8 @@ class StartupScreenTests(unittest.TestCase):
                     pass
 
             def do_GET(self):
+                if self.path == '/api/session' and not owner.session_release.wait(60):
+                    raise TimeoutError('The startup test did not release the session read.')
                 if self.path == '/api/state':
                     owner.state_requested.set()
                     if not owner.state_release.wait(60):
@@ -52,6 +55,7 @@ class StartupScreenTests(unittest.TestCase):
 
     def tearDown(self):
         self.state_release.set()
+        self.session_release.set()
         self.fixture.tearDown()
 
     def test_launch_waits_then_reveals_single_workspace_from_legacy_links(self):
@@ -189,9 +193,13 @@ class StartupScreenTests(unittest.TestCase):
             browser = launch_browser(pw)
             try:
                 page = browser.new_page()
-                page.goto(self.fixture.url() + '/?startup=1')
+                # Hold readiness until the initial loading assertions finish.
+                # A fully loaded page may already have completed its animation.
+                self.session_release.clear()
+                page.goto(self.fixture.url() + '/?startup=1', wait_until='domcontentloaded')
                 expect(page.locator('#app-startup')).to_be_visible()
                 expect(page.locator('#shop-team-dialog[open]')).to_have_count(0)
+                self.session_release.set()
                 expect(page.locator('#shop-team-title')).to_have_text('Thanks for downloading eznest', timeout=10000)
                 expect(page.locator('#app-startup')).to_have_count(0)
                 page.click('#tour-next')
