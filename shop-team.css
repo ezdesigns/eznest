@@ -64,3 +64,5 @@
 
 .tour-output-pitch h3 > span:first-child { flex-shrink:0; }
 @media (prefers-reduced-motion: reduce) { #shop-team-dialog button { transition: background-color 120ms ease, border-color 120ms ease; } #shop-team-dialog button:active { transform: none; } }
+.shop-nest-counter { margin: 10px 0 0; padding: 0 4px; text-align: right; color: #66717b; font-size: 12px; font-variant-numeric: tabular-nums; }
+.team-counter-note { font-size: .8rem; line-height: 1.5; color: #626b78; }

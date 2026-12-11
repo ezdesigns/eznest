@@ -69,7 +69,7 @@ window.EZNShop = (() => {
   function tour() {
     reset('Thanks for downloading'); touring = true; dialog.classList.add('team-walkthrough');
     heading.append(document.createTextNode(' '));
-    node('span', 'Ez Nest', heading).className = 'tour-brand';
+    node('span', 'eznest', heading).className = 'tour-brand';
     closeButton.setAttribute('aria-label', 'Close welcome');
     const steps = node('ol', '', content); steps.className = 'tour-steps';
     steps.setAttribute('role', 'list');
@@ -89,6 +89,7 @@ window.EZNShop = (() => {
     node('span', 'Want to earn more?', pitchTitle);
     node('p', 'Check out OUTPUT. Take on more jobs without buying more equipment. You keep the customer. Or get paid to print for other shops.', pitch);
     const actions = node('div', '', content); actions.className = 'tour-actions';
+    node('p', 'Ez Nest automatically shares a completed-nest count for the public website total. No files, customer details or inventory are sent.', content).className = 'team-counter-note';
     button('Continue', endTour, actions).id = 'tour-next';
     const link = node('a', 'Use OUTPUT', actions); link.id = 'tour-output-link'; link.href = 'https://output.jeezlabs.io/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
     heading.tabIndex = -1; heading.focus({preventScroll:true}); dialog.scrollTop = 0;
@@ -264,6 +265,17 @@ window.EZNShop = (() => {
     if (!dialog.open) dialog.showModal();
   }
   let pending;
+  async function refreshCounter() {
+    const counter = document.getElementById('shop-nest-counter');
+    if (!counter || document.hidden) return;
+    try {
+      const stats = await request('/api/nest-counter');
+      if (!Number.isSafeInteger(stats.completedNests) || stats.completedNests < 0) throw Error('Invalid count');
+      counter.textContent = stats.completedNests.toLocaleString() + ' jobs nested in this shop';
+      counter.title = 'Completed layouts since ' + new Date(stats.startedAt).toLocaleDateString() + '. Improvements and saves count once. This does not count printed jobs.';
+      counter.hidden = false;
+    } catch { counter.hidden = true; }
+  }
   function start() {
     if (pending) return pending;
     pending = (async () => {
@@ -304,6 +316,7 @@ window.EZNShop = (() => {
       if (replay) { await window.EZNStartup?.reveal(); showTour(); }
       return session;
     })();
+    pending.then(() => { refreshCounter(); setInterval(refreshCounter, 10000); });
     return pending;
   }
   return {start, showTour};

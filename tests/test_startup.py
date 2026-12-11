@@ -23,6 +23,7 @@ class StartupScreenTests(unittest.TestCase):
         import server
         owner = self
         self.state_release = threading.Event(); self.state_release.set()
+        self.session_release = threading.Event(); self.session_release.set()
         self.state_requested = threading.Event()
         self.state_failure = False
         class StartupHandler(server.Handler):
@@ -33,9 +34,11 @@ class StartupScreenTests(unittest.TestCase):
                     pass
 
             def do_GET(self):
+                if self.path == '/api/session' and not owner.session_release.wait(60):
+                    raise TimeoutError('The startup test did not release the session read.')
                 if self.path == '/api/state':
                     owner.state_requested.set()
-                    if not owner.state_release.wait(15):
+                    if not owner.state_release.wait(60):
                         raise TimeoutError('The startup test did not release the workspace read.')
                     if owner.state_failure:
                         return self.send(503, {'error': 'unavailable'})
@@ -52,6 +55,7 @@ class StartupScreenTests(unittest.TestCase):
 
     def tearDown(self):
         self.state_release.set()
+        self.session_release.set()
         self.fixture.tearDown()
 
     def test_launch_waits_then_reveals_single_workspace_from_legacy_links(self):
@@ -62,6 +66,21 @@ class StartupScreenTests(unittest.TestCase):
             try:
                 for mode in ['simple', 'full']:
                     page = browser.new_page(viewport={'width': 1280, 'height': 900})
+                    # This test deliberately holds the workspace while checking
+                    # media, screenshots and resize. Do not race the production
+                    # 4-second request deadline (three retries) on a busy runner.
+                    # Only this held request ignores its abort signal; actual
+                    # startup failures are exercised by separate tests below.
+                    page.add_init_script("""(() => {
+                        const fetch = window.fetch.bind(window);
+                        window.fetch = (input, options) => {
+                            if (input === '/api/state') {
+                                const held = {...options}; delete held.signal;
+                                return fetch(input, held);
+                            }
+                            return fetch(input, options);
+                        };
+                    })();""")
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     self.state_requested.clear(); self.state_release.clear()
@@ -174,10 +193,14 @@ class StartupScreenTests(unittest.TestCase):
             browser = launch_browser(pw)
             try:
                 page = browser.new_page()
-                page.goto(self.fixture.url() + '/?startup=1')
+                # Hold readiness until the initial loading assertions finish.
+                # A fully loaded page may already have completed its animation.
+                self.session_release.clear()
+                page.goto(self.fixture.url() + '/?startup=1', wait_until='domcontentloaded')
                 expect(page.locator('#app-startup')).to_be_visible()
                 expect(page.locator('#shop-team-dialog[open]')).to_have_count(0)
-                expect(page.locator('#shop-team-title')).to_have_text('Thanks for downloading Ez Nest', timeout=10000)
+                self.session_release.set()
+                expect(page.locator('#shop-team-title')).to_have_text('Thanks for downloading eznest', timeout=10000)
                 expect(page.locator('#app-startup')).to_have_count(0)
                 page.click('#tour-next')
                 expect(page.get_by_role('button', name='Create a shop', exact=True)).to_be_visible()
