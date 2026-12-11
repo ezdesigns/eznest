@@ -69,7 +69,7 @@ window.EZNShop = (() => {
   function tour() {
     reset('Thanks for downloading'); touring = true; dialog.classList.add('team-walkthrough');
     heading.append(document.createTextNode(' '));
-    node('span', 'Ez Nest', heading).className = 'tour-brand';
+    node('span', 'eznest', heading).className = 'tour-brand';
     closeButton.setAttribute('aria-label', 'Close welcome');
     const steps = node('ol', '', content); steps.className = 'tour-steps';
     steps.setAttribute('role', 'list');
@@ -198,15 +198,6 @@ window.EZNShop = (() => {
     reset(session.shopIdentity?.name || 'Your shop');
     node('p', 'Everyone in this shop uses the same materials.', content);
     const shop = await request('/api/shop-members');
-    const counter = node('section', '', content); counter.className = 'team-nest-counter';
-    node('h3', 'Nests completed', counter);
-    const total = node('strong', 'Loading…', counter);
-    try {
-      const stats = await request('/api/nest-counter');
-      total.textContent = Number(stats.completedNests).toLocaleString();
-      node('p', 'Across your shop · since ' + new Date(stats.startedAt).toLocaleDateString(), counter);
-      node('p', stats.reporting === 'paused' ? 'Public reporting is paused by this computer’s existing privacy settings.' : 'This count automatically contributes to the public Ez Nest total. No files, customer details or inventory are sent.', counter).className = 'team-counter-note';
-    } catch { total.textContent = 'Unavailable'; }
     node('h3', 'People', content);
     if (!shop.members?.length) node('p', 'No one has joined yet.', content);
     for (const member of shop.members || []) {
@@ -274,6 +265,17 @@ window.EZNShop = (() => {
     if (!dialog.open) dialog.showModal();
   }
   let pending;
+  async function refreshCounter() {
+    const counter = document.getElementById('shop-nest-counter');
+    if (!counter || document.hidden) return;
+    try {
+      const stats = await request('/api/nest-counter');
+      if (!Number.isSafeInteger(stats.completedNests) || stats.completedNests < 0) throw Error('Invalid count');
+      counter.textContent = stats.completedNests.toLocaleString() + ' jobs nested in this shop';
+      counter.title = 'Completed layouts since ' + new Date(stats.startedAt).toLocaleDateString() + '. Improvements and saves count once. This does not count printed jobs.';
+      counter.hidden = false;
+    } catch { counter.hidden = true; }
+  }
   function start() {
     if (pending) return pending;
     pending = (async () => {
@@ -314,6 +316,7 @@ window.EZNShop = (() => {
       if (replay) { await window.EZNStartup?.reveal(); showTour(); }
       return session;
     })();
+    pending.then(() => { refreshCounter(); setInterval(refreshCounter, 10000); });
     return pending;
   }
   return {start, showTour};

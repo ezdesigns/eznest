@@ -1,6 +1,6 @@
 # Shop nest counter
 
-The shop dialog shows completed nests across everyone using the same host.
+The small line below the workspace shows completed nests across everyone using the same host.
 Tracking starts when this version first runs; old layouts are not backfilled.
 A successful new layout counts once. Try tighter fit, retrying delivery, saving,
 refreshing, and reopening a saved result do not add another completion. A stopped

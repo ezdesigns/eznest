@@ -177,7 +177,7 @@ class StartupScreenTests(unittest.TestCase):
                 page.goto(self.fixture.url() + '/?startup=1')
                 expect(page.locator('#app-startup')).to_be_visible()
                 expect(page.locator('#shop-team-dialog[open]')).to_have_count(0)
-                expect(page.locator('#shop-team-title')).to_have_text('Thanks for downloading Ez Nest', timeout=10000)
+                expect(page.locator('#shop-team-title')).to_have_text('Thanks for downloading eznest', timeout=10000)
                 expect(page.locator('#app-startup')).to_have_count(0)
                 page.click('#tour-next')
                 expect(page.get_by_role('button', name='Create a shop', exact=True)).to_be_visible()
