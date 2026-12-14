@@ -5,6 +5,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
   throw 'This acceptance test is restricted to disposable GitHub-hosted runners.'
 }
 $root = Split-Path -Parent $PSScriptRoot
+$env:EZ_NEST_COUNTER_UPLOADS = '0' # Synthetic acceptance counts must never leave this disposable VM.
 $app = Join-Path $env:ProgramFiles 'eznest'
 $shared = Join-Path $env:ProgramData 'eznest'
 $localData = Join-Path $env:LOCALAPPDATA 'eznest-local'
