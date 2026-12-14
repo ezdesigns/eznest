@@ -1169,10 +1169,12 @@ class WebMvpTests(unittest.TestCase):
                 " documentState: document.readyState, shopModule: typeof EZNShop, boot: typeof boot})"
             )
             errors = [str(error) for error in page.page_errors()]
+            console = [{'type': message.type, 'text': message.text} for message in page.console_messages()]
             requests = [{'url': request.url, 'failure': request.failure, 'timing': request.timing}
                         for request in page.requests()]
             raise AssertionError('Shop page was not ready. ' + detail +
                                  ' Browser errors: ' + json.dumps(errors) +
+                                 ' Browser: ' + page.context.browser.version + ' Console: ' + json.dumps(console) +
                                  ' Requests: ' + json.dumps(requests)) from None
 
     def test_one_workspace_accepts_legacy_view_links(self):
