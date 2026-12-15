@@ -149,6 +149,7 @@ _REVOCATION_NETWORK = (
     'empty reply from server',
 )
 _NOT_SIGNED = 'The Windows installer is not signed. The draft was preserved.'
+_MAIN_SIGNATURE_OK = re.compile(r'^Signature verification: ok$', re.MULTILINE)
 _SUBJECT_KEY_ID = bytes((0x55, 0x1D, 0x0E))
 
 
@@ -319,7 +320,9 @@ def _osslsigncode_verify(exe, cafile):
         command[2:2] = ['-CAfile', str(cafile)]
     verified = subprocess.run(command, capture_output=True)
     text = b'\n'.join((verified.stdout or b'', verified.stderr or b'')).decode('utf-8', 'replace')
-    if verified.returncode == 0 and 'Signature verification: ok' in text:
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    # The timestamp line also ends in "Signature verification: ok". Only the full line counts.
+    if verified.returncode == 0 and _MAIN_SIGNATURE_OK.search(text):
         return 'ok', text
     if any(marker in text.lower() for marker in _REVOCATION_NETWORK):
         return 'network', text

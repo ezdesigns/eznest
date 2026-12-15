@@ -687,6 +687,18 @@ class _FlakyCRL(http.server.BaseHTTPRequestHandler):
         return
 
 
+class SignatureVerificationLineTests(unittest.TestCase):
+    def test_only_the_timestamp_verification_line_is_refused(self):
+        output = (
+            'Timestamp Server Signature verification: ok\n'
+            'Signature verification: failed\n'
+        ).encode()
+        completed = subprocess.CompletedProcess(['osslsigncode', 'verify'], 0, stdout=output, stderr=b'')
+        with patch.object(release.subprocess, 'run', return_value=completed):
+            with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release._verify_pinned_signature(Path('eznest-setup.exe'), Path('signer.pem'))
+
+
 class PublisherPinFormatTests(unittest.TestCase):
     def test_sha1_and_sha256_thumbprints_are_accepted(self):
         cases = (
