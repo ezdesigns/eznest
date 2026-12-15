@@ -3894,8 +3894,9 @@ document.addEventListener('DOMContentLoaded', () => {
     fillPanelOpened = true; syncFiles(); openStickerPicker();
   });
   $('sticker-upload').addEventListener('change', async event => {
+    stickerMixMessage('');
     try { await importStickers(event.target.files); }
-    catch (error) { status(error.message, true); }
+    catch (error) { stickerMixMessage(error.message); status(error.message, true); }
     finally { event.target.value = ''; }
   });
   $('stop').addEventListener('click', stopNest);

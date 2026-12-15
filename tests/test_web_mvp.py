@@ -339,6 +339,8 @@ class WebMvpTests(unittest.TestCase):
                 page.click('#sticker-picker-open')
                 page.set_input_files('#sticker-upload', {'name':'Wrong.svg','mimeType':'image/svg+xml','buffer':b'<svg/>'})
                 expect(page.locator('#status')).to_contain_text('Use PDF or AI stickers')
+                expect(page.locator('#sticker-mix-status')).to_be_visible()
+                expect(page.locator('#sticker-mix-status')).to_contain_text('Use PDF or AI stickers')
                 self.assertEqual(page.evaluate('kits.length'), 1)
                 page.set_input_files('#sticker-upload', {'name':'Stickers.pdf','mimeType':'application/pdf','buffer':raw})
                 page.wait_for_function('() => !importing && stickers.length === 2')
