@@ -348,7 +348,6 @@
     </label>
     <p class="hint import-hint">PDF, SVG or PDF-compatible AI</p>
   </div>
-  <label id="add-files" class="link" hidden>Add files to this job<input id="more" type="file" accept=".svg,.pdf,.ai,image/svg+xml,application/pdf" multiple></label>
 
   <div class="result-overview" aria-label="Layout results">
   <div class="result-measures">
@@ -364,9 +363,6 @@
   </section>
   <section id="fill-result" class="fill-result" aria-live="polite" hidden>
     <strong id="fill-result-heading"></strong>
-    <span>No extra roll length. Original bleed kept.</span>
-    <ul id="fill-result-list"></ul>
-    <p id="fill-result-note" class="hint"></p>
   </section>
   </div>
   <div id="sheet-tabs" class="tabs" hidden></div>
@@ -433,7 +429,9 @@
         <span class="paid-badge">Still get paid <span class="paid-emoji">🤑</span></span>
       </button>
     </div>
-    <div class="effort-heading"><button id="effort-help" class="help-label" type="button">Nesting effort</button><span class="hint">More time may find a tighter fit.</span></div>
+  </section>
+  <section id="nesting-options" class="layout-options" aria-label="Nesting effort">
+    <div class="effort-heading"><h2><span class="step-number">4</span><button id="effort-help" class="help-label" type="button">Nesting effort</button></h2><span class="hint">More time may find a tighter fit.</span></div>
     <span id="effort-summary" hidden></span>
     <label>Nesting effort
       <select id="nesting-effort">
@@ -443,9 +441,14 @@
       </select>
     </label>
   </section>
-  <details id="sticker-fill" class="sticker-fill" hidden>
-    <summary>Fill spare space <span id="sticker-fill-count" class="hint">Optional</span></summary>
-    <p class="hint">Mix your stickers into the gaps. Same print length. Original sizes and bleed.</p>
+  <section id="sticker-fill" class="sticker-fill" hidden aria-label="Fill spare space">
+    <h2 class="sticker-fill-heading"><span class="step-number">5</span><span>Fill spare space <small>(optional)</small></span></h2>
+    <button id="sticker-picker-open" class="sticker-picker-open" type="button" aria-haspopup="dialog">Upload or choose designs</button>
+    <span id="sticker-fill-count" hidden></span>
+    <dialog id="sticker-picker" aria-labelledby="sticker-picker-title">
+      <div class="dialog-heading"><h2 id="sticker-picker-title">Fill spare space</h2><button id="sticker-picker-close" class="dialog-close" type="button" aria-label="Close sticker designs">×</button></div>
+    <div class="sticker-fill-body">
+    <p class="hint">Use spare space for your logos or another order.</p>
     <div class="sticker-mix-picker">
       <label for="sticker-mix-select">Saved shop mixes</label>
       <select id="sticker-mix-select"><option value="">Choose a mix</option></select>
@@ -467,7 +470,10 @@
       <button id="sticker-mix-save" type="button" class="link">Save mix</button>
     </details>
     <p class="hint">Quantities apply to this run. Nesting does not mark an order printed.</p>
-  </details>
+    </div>
+      <div class="sticker-picker-footer"><button id="sticker-picker-done" class="primary" type="button">Done</button></div>
+    </dialog>
+  </section>
   <div id="nest-row" class="nest-row">
   <button id="start-nesting" class="primary" type="button" disabled>Start nesting</button>
   <button id="start-over-idle" class="link" type="button" disabled>Start over</button>
@@ -703,4 +709,3 @@
 <script src="/web.js"></script>
 </body>
 </html>
-
