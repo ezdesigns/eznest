@@ -1,9 +1,13 @@
 import opt_out
+import inspect
+import io
 import json
 import socket
 import tempfile
 import threading
+import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -133,6 +137,70 @@ class ServerTests(unittest.TestCase):
         finally:
             service.shutdown();service.server_close();thread.join()
             server.STATE.clear();server.STATE.update(original);server.PORT=old_port;server.WORK=old_work
+
+    def test_shop_listener_holds_a_browser_burst_and_ignores_client_aborts(self):
+        import test_web_mvp
+        self.assertGreaterEqual(server.LocalServer.request_queue_size, 32)
+        self.assertIn('SO_EXCLUSIVEADDRUSE', inspect.getsource(server.LocalServer.server_bind))
+        fixture = test_web_mvp.WebMvpTests(methodName='runTest')
+        fixture.setUp()
+        try:
+            self.assertIsInstance(fixture.service, server.LocalServer)
+        finally:
+            fixture.tearDown()
+        assets = (
+            '/web.css', '/startup.css', '/inventory-panel.css', '/shop-team.css', '/workspace-mode.css',
+            '/startup.js', '/browser-crypto.js', '/svg-io.js', '/queue-core.js', '/cut-mapping.js',
+            '/shop-profiles.js', '/tester-results.js', '/material-profile.js', '/inventory-panel.js',
+            '/shop-team.js', '/web.js', '/fonts/red-hat-display-400.woff2', '/fonts/red-hat-display-700.woff2',
+        )
+        old = server.PORT
+        service = server.LocalServer(('127.0.0.1', 0), server.Handler)
+        server.PORT = service.server_port
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        stderr = io.StringIO()
+        failures = []
+
+        def fetch(path):
+            try:
+                with urlopen(f'http://127.0.0.1:{server.PORT}{path}', timeout=5) as response:
+                    body = response.read()
+                    expected = len(server.static_bytes(path.lstrip('/')))
+                    if response.status != 200 or len(body) != expected:
+                        failures.append((path, response.status, len(body), expected))
+            except Exception as error:
+                failures.append((path, type(error).__name__, str(error)))
+
+        try:
+            with redirect_stderr(stderr):
+                for _ in range(4):
+                    workers = [threading.Thread(target=fetch, args=(path,)) for path in assets]
+                    for worker in workers:
+                        worker.start()
+                    for worker in workers:
+                        worker.join(timeout=10)
+                    self.assertFalse(any(worker.is_alive() for worker in workers))
+                    for _attempt in range(12):
+                        sock = socket.create_connection(('127.0.0.1', server.PORT), timeout=2)
+                        try:
+                            sock.sendall(
+                                f'GET /web.js HTTP/1.1\r\nHost: 127.0.0.1:{server.PORT}\r\nConnection: close\r\n\r\n'.encode())
+                        finally:
+                            sock.close()
+                time.sleep(0.3)
+                with urlopen(f'http://127.0.0.1:{server.PORT}/api/health', timeout=2) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(json.load(response)['ok'], True)
+            self.assertEqual(failures, [])
+            logged = stderr.getvalue()
+            self.assertNotIn('Exception occurred', logged)
+            self.assertNotIn('temporarily unavailable', logged)
+        finally:
+            service.shutdown()
+            service.server_close()
+            thread.join(timeout=5)
+            server.PORT = old
 
     def test_one_connection_returns_the_stylesheet_and_a_script(self):
         old_port = server.PORT

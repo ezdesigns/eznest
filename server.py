@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 import copy
+import select
 import socket
 import shutil
 import sqlite3
@@ -392,19 +393,32 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def handle_error(self, request, client_address):
+        # A browser closes idle and superseded connections on purpose. That is
+        # not a failed request, and logging it stalls the other shop files.
+        if isinstance(sys.exception(), (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
     def send(self, status, data, mime='application/json', filename=None, extra_headers=None):
         body = json.dumps(data).encode() if mime == 'application/json' else data
-        self.send_response(status)
-        self.send_header('Content-Type', mime)
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
-        if filename:
-            self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
-        for key, value in extra_headers or ():
-            self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(body)
-        self.wfile.flush()
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            if filename:
+                self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+            for key, value in extra_headers or ():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+        except (ConnectionError, TimeoutError):
+            # The client went away mid-response. A follow-up 503 on this
+            # socket is what turned one reset into a traceback storm.
+            self.close_connection = True
+            return
 
     SECURITY_HEADERS = (
         ('X-Content-Type-Options', 'nosniff'),
@@ -589,6 +603,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with job_workspaces.select(WORK, self.workspace_owner(), restore_state):
                 return self._get()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+            return
         except (OSError, sqlite3.Error):
             return self.send(503, {'error':'Your job workspace is temporarily unavailable. Try again shortly.'})
 
@@ -910,6 +927,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with job_workspaces.select(WORK, self.workspace_owner(), restore_state):
                 return self._handle_post()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+            return
         except (OSError, sqlite3.Error):
             return self.send(503, {'error':'Your job workspace is temporarily unavailable. Try again shortly.'})
 
@@ -1624,13 +1644,33 @@ class LocalServer(ThreadingHTTPServer):
     # TIME_WAIT. This does not enable SO_REUSEPORT or a second live listener.
     # Windows retains exclusive ownership instead of its weaker reuse flag.
     allow_reuse_address = os.name != 'nt'
+    # The shop page requests more files at once than the default queue of 5.
+    # Windows resets the overflow, which the browser reports as connection refused.
+    request_queue_size = 128
 
     def server_bind(self):
         if os.name == 'nt':
+            # Without exclusive ownership, Windows may give this listening port
+            # to a later outbound socket. New browser connections are then refused
+            # while the shop server is still running. Port 0, used by tests, is
+            # in the ephemeral range where that collision happens.
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
         if TLS_CONTEXT is not None:
             self.socket = TLS_CONTEXT.wrap_socket(self.socket, server_side=True)
+
+    def _handle_request_noblock(self):
+        # Accept the whole burst. One poll wakeup otherwise leaves the rest
+        # of the queue sitting until Windows refuses the next script or stylesheet.
+        super()._handle_request_noblock()
+        for _ in range(self.request_queue_size):
+            try:
+                readable, _, _ = select.select([self.socket], [], [], 0)
+            except (OSError, ValueError):
+                return
+            if not readable:
+                return
+            super()._handle_request_noblock()
 
 
 def check_updates(stop):
