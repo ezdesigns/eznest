@@ -22,6 +22,27 @@ import material_inventory
 class DesignerJobTests(unittest.TestCase):
     handler = test_shop_auth.ShopAuthTests.handler
 
+    def test_sticker_mix_shared_only_after_save_without_replacing_private_jobs(self):
+        code, data = self.request('Alice','/api/document/import', {
+            'content':base64.b64encode(pdf_fixture()).decode(),'preserveArtwork':True})
+        self.assertEqual(code,200,data)
+        data.update(reviewed=True, selectedPieceIds=[data['parts'][0]['pdfPieceId']])
+        data['parts'] = data['parts'][:1]
+        before = {name:self.request(name,'/api/state')[1] for name in ('Alice','Bob')}
+        self.assertEqual(self.request('Bob','/api/sticker-mixes/artwork',{'data':data})[0],400)
+        code, staged = self.request('Alice','/api/sticker-mixes/artwork',{'data':data})
+        self.assertEqual(code,200,staged)
+        code, saved = self.request('Alice','/api/sticker-mixes/save',{
+            'name':'Shop mix','material':'vinyl','maxPieces':10,'entries':[
+                {'asset':staged['asset'],'name':'Logo','sets':5,'selected':True}]})
+        self.assertEqual(code,200,saved)
+        self.assertEqual(self.request('Bob','/api/sticker-mixes')[1]['mixes'][0]['id'],saved['id'])
+        code, loaded = self.request('Bob','/api/sticker-mixes/load',{'id':saved['id'],'material':'vinyl','format':'pdf'})
+        self.assertEqual(code,200,loaded)
+        self.assertEqual(loaded['entries'][0]['data'],data)
+        for name in ('Alice','Bob'):
+            self.assertEqual(self.request(name,'/api/state')[1],before[name])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

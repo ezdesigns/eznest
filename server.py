@@ -30,6 +30,7 @@ import shop_auth
 import shop_members
 import job_workspaces
 import job_drafts
+import sticker_library
 from import_limits import request_limit
 import print_export
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -712,6 +713,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, material_inventory.read(WORK))
             except (OSError, sqlite3.Error):
                 return self.send(503, {'error': 'Shop inventory is unavailable. Check disk space and folder permissions.'})
+        if path == '/api/sticker-mixes':
+            try:
+                return self.send(200, sticker_library.read(WORK))
+            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+                return self.send(503, {'error': 'Saved mixes are unavailable. Your job is unchanged.'})
         if path.startswith('/api/illustrator/'):
             if not self.loopback_client():
                 return self.send(403, {'error': 'Illustrator pilot requires this PC.'})
@@ -1306,6 +1312,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, shop_status())
             if path == '/api/materials/touch':
                 return self.send(200, material_inventory.touch(WORK, data.get('id')))
+            if path == '/api/sticker-mixes/artwork':
+                return self.send(200, sticker_library.stage(WORK, job_root(), data.get('data')))
+            if path == '/api/sticker-mixes/save':
+                return self.send(200, sticker_library.save(WORK, data))
+            if path == '/api/sticker-mixes/load':
+                with job_lock():
+                    return self.send(200, sticker_library.load(WORK, job_root(), data))
             if path == '/api/materials/save':
                 saved = material_inventory.save(WORK, data.get('id'), data.get('profile'), data.get('revision'))
                 stock_output.note_change(WORK)
@@ -1437,6 +1450,8 @@ class Handler(BaseHTTPRequestHandler):
                         documents = load_documents(complete,job_root()/'documents')
                         if data.get('illustrator') and any(meta['sourceHash'] != data['illustrator']['revision'] for _, meta in documents.values()):
                             raise ValueError('Illustrator source does not match this handoff.')
+                        from sticker_compatibility import prepare as prepare_sticker_compatibility
+                        prepare_sticker_compatibility(data, documents)
                     from pdf_io import prepare_nesting_geometry
                     prepare_nesting_geometry(data, documents)
                     validate_request(data)

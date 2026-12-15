@@ -8,7 +8,7 @@ import uuid
 
 FIELDS = set(('material unit preset-name roll width nest-width mark-margin gap margin rotations '
               'sheet print-layout roll-length roll-cost available-length low-stock auto-bleed bleed '
-              'cost sets nesting-effort generic-cut thru-name kiss-name cut-preset draw-marks').split())
+              'cost sets nesting-effort generic-cut thru-name kiss-name cut-preset draw-marks sticker-mix-limit sticker-mix-skip sticker-mix-material').split())
 
 
 class Conflict(ValueError):
@@ -145,6 +145,7 @@ def save(root, payload):
                 raise ValueError('Invalid draft file name.')
             item[name] = value
         item['unresolved'] = entry.get('unresolved') is True
+        item['selected'] = entry.get('selected') is not False
         clean.append(item)
     if not any(e['role'] == 'required' for e in clean) or set(supplied)-assets.keys():
         raise ValueError('Invalid draft files.')

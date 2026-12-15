@@ -20,6 +20,8 @@ def validate_request(job):
         if job.get('fillJobs') and job.get('fillArea')=='length':
             raise ValueError('For automatic sheets, fill only leftover space. Use a single length for fixed-area sticker fill.')
     fills = job.get('fillJobs', [])
+    if 'fillMaxPieces' in job and (type(job['fillMaxPieces']) is not int or not 1 <= job['fillMaxPieces'] <= ORDER_PIECE_CAP):
+        raise ValueError('Enter a whole sticker mix maximum from 1 to 5000.')
     cap = ORDER_PIECE_CAP if job['settings'].get('sheetLength') is not None or job['settings'].get('continuous') else PIECE_CAP
     if not isinstance(fills, list) or len(fills) > PIECE_CAP:
         raise ValueError(f'Choose up to {PIECE_CAP} sticker designs.')
@@ -58,6 +60,10 @@ def validate_request(job):
         raise ValueError(f'This build supports {cap} different piece designs.')
 
 
+def sticker_count(fill):
+    return sum(p['perSet'] * p.get('sourcePieceCount', 1) for p in fill['parts'])
+
+
 def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
     """Greedy contact/grid search; preserve all required placements and quantities.
 
@@ -79,6 +85,8 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
     deadline = started + (budget if budget is not None else min(15, max(3, settings['seconds'])))
     angles = settings['rotations'] if settings['rotations'] is not None else list(range(0, 360, 15))
     placed = list(result.get('placements', []))
+    extras = 0
+    extra_limit = job.get('fillMaxPieces', ORDER_PIECE_CAP)
     counts = [0] * len(fills)
     failed = set()
     pad = gap + guard * 2
@@ -205,6 +213,8 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
         progress = False
         for index, fill in enumerate(fills):
             per_set = sum(p['perSet'] for p in fill['parts'])
+            if extras + sticker_count(fill) > extra_limit:
+                continue
             if index in failed or counts[index] >= fill['maxSets'] or len(placed)+per_set > copy_limit:
                 continue
             trial_shapes, trial_bufs, trial_placements = [], [], []
@@ -225,13 +235,14 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
                 continue
             shapes.extend(trial_shapes); shape_bufs.extend(trial_bufs); placed.extend(trial_placements)
             counts[index] += 1; progress = True
+            extras += sticker_count(fill)
         if not progress:
             break
     summaries = []
     for index, fill in enumerate(fills):
         count = counts[index]
         summaries.append({'id':fill['source']['id'], 'name':fill['source']['name'], 'code':fill['source']['code'],
-                          'sets':count, 'maxSets':fill['maxSets'], 'pieces':count*sum(p['perSet'] for p in fill['parts'])})
+                          'sets':count, 'maxSets':fill['maxSets'], 'pieces':count*sticker_count(fill)})
         if count:
             resolved['productionJobs'].append({**fill['source'], 'sets':count, 'maxSets':fill['maxSets']})
             resolved['parts'].extend({**p, 'quantity':p['perSet']*count} for p in fill['parts'])
@@ -266,8 +277,11 @@ def refine_fill(job, resolved, result, budget):
     attempts = 0
     failed = set()
     while remaining > 0 and attempts < 3 and time.monotonic() < deadline:
+        if sum(s['pieces'] for s in result['fillSummary']) >= job.get('fillMaxPieces', ORDER_PIECE_CAP):
+            break
         eligible = [f for f in fills if f['source']['id'] not in failed
                     and counts[f['source']['id']] < f['maxSets']
+                    and sum(s['pieces'] for s in result['fillSummary']) + sticker_count(f) <= job.get('fillMaxPieces', ORDER_PIECE_CAP)
                     and len(result['placements']) + sum(p['perSet'] for p in f['parts']) <= PIECE_CAP]
         if not eligible:
             break
@@ -308,8 +322,8 @@ def refine_fill(job, resolved, result, budget):
             continue
         candidate['usedLength'] = limit
         candidate['utilization'] = candidate['area'] / (candidate['width'] * limit)
-        candidate['fillSummary'] = [{**s, 'sets':trial_counts[s['id']],
-                                    'pieces':trial_counts[s['id']] * sum(p['perSet'] for p in next(f for f in job['fillJobs'] if f['source']['id']==s['id'])['parts'])}
+        candidate['fillSummary'] = [s if s.get('reason') else {**s, 'sets':trial_counts[s['id']],
+                                    'pieces':trial_counts[s['id']] * sticker_count(next(f for f in job['fillJobs'] if f['source']['id']==s['id']))}
                                    for s in result['fillSummary']]
         candidate['fillLimited'] = True  # Bounded search, not a proof of maximal fill.
         # Restore the operator's settings; the temporary length cap was a trial constraint.
@@ -340,14 +354,14 @@ def _run(job):
             # Fill each sheet without extending it; carry remaining whole-set limits.
             merged=copy.deepcopy(job); merged.pop('fillJobs',None)
             summaries={f['source']['id']:{'id':f['source']['id'],'name':f['source']['name'],'code':f['source']['code'],'sets':0,'maxSets':f['maxSets'],'pieces':0} for f in job['fillJobs']}
-            placements=[]; remaining=ORDER_PIECE_CAP-len(result['placements']); limited=False
+            placements=[]; remaining=min(ORDER_PIECE_CAP-len(result['placements']), job.get('fillMaxPieces', ORDER_PIECE_CAP)); limited=False
             for sheet in result['sheets']:
                 local=[{**p,'y':p['y']-sheet['offset']} for p in result['placements'] if p['sheet']==sheet['index']]
                 local_job=subset(job,local); local_job['settings']={**job['settings'],'maxLength':sheet['usedLength']}; local_job['fillArea']='gaps'
                 local_job['productionJobs']=[]
                 local_job['fillJobs']=[]
                 for fill in job['fillJobs']:
-                    available=min(fill['maxSets']-summaries[fill['source']['id']]['sets'],remaining//sum(p['perSet'] for p in fill['parts']))
+                    available=min(fill['maxSets']-summaries[fill['source']['id']]['sets'],remaining//sticker_count(fill))
                     if available>0: local_job['fillJobs'].append({**fill,'source':{**fill['source'],'sets':available},'maxSets':available})
                 # fill_stickers validates identities; sheet subsets are incomplete
                 # sets, so run geometry fill with a per-sheet synthetic identity.
@@ -385,6 +399,9 @@ def _run(job):
 def run(job):
     started=time.monotonic()
     payload=_run(job)
+    if job.get('fillSkipped'):
+        payload['result']['fillSummary'] = payload['result'].get('fillSummary', []) + job['fillSkipped']
+        payload['result'].setdefault('fillBaseLength', payload['result']['usedLength'])
     payload['result']['elapsed']=time.monotonic()-started
     return payload
 

@@ -446,10 +446,27 @@
   </section>
   <details id="sticker-fill" class="sticker-fill" hidden>
     <summary>Fill spare space <span id="sticker-fill-count" class="hint">Optional</span></summary>
-    <p class="hint">Add stickers for this material. We’ll fit what we can without making the print longer.</p>
+    <p class="hint">Mix your stickers into the gaps. Same print length. Original sizes and bleed.</p>
+    <div class="sticker-mix-picker">
+      <label for="sticker-mix-select">Saved shop mixes</label>
+      <select id="sticker-mix-select"><option value="">Choose a mix</option></select>
+      <button id="sticker-mix-load" type="button" class="link">Use mix</button>
+    </div>
+    <p id="sticker-mix-status" class="hint" role="status"></p>
+    <label class="check"><input id="sticker-mix-skip" type="checkbox">Don't add a mix automatically</label>
+    <input id="sticker-mix-material" type="hidden" value="">
     <ul id="sticker-files" class="sticker-files"></ul>
     <button id="add-stickers" class="link sticker-add" type="button">+ Add stickers</button>
+    <button id="clear-stickers" class="link" type="button">Clear stickers</button>
     <input id="sticker-upload" type="file" accept=".svg,.pdf,.ai,image/svg+xml,application/pdf" multiple hidden>
+    <label class="sticker-mix-total">Maximum extras this run <input id="sticker-mix-limit" type="number" min="1" max="5000" step="1" value="100"></label>
+    <details class="sticker-mix-save">
+      <summary>Save this mix for the shop</summary>
+      <label>Mix name <input id="sticker-mix-name" maxlength="160" placeholder="Shop logo mix"></label>
+      <label class="check"><input id="sticker-mix-auto" type="checkbox">Add automatically for this material</label>
+      <p class="hint">Saved artwork is shared with your shop. For different sizes, add prepared versions; eznest will not resize them.</p>
+      <button id="sticker-mix-save" type="button" class="link">Save mix</button>
+    </details>
     <p class="hint">Quantities apply to this run. Nesting does not mark an order printed.</p>
   </details>
   <div id="nest-row" class="nest-row">
