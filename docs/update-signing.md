@@ -11,7 +11,7 @@ This is not the Windows Authenticode check. Authenticode is a separate signature
 
 Until `PUBLIC_KEY` in `update_manifest.py` is still `PLACEHOLDER`, every manifest fails and no shop sees a notice.
 
-Hosts already running rc.11 keep that build's old unsigned notice until they install a build that contains this fix. Installing this fix is a separate step from publishing a signed release.
+Hosts already running rc.11 or rc.12 keep that build's previous notice until they install a build that contains this fix. Installing this fix is a separate step from publishing a signed release.
 
 ## What only the owner does
 
@@ -54,4 +54,4 @@ Do the key and the signing on a computer that does not run the shop. Do not put 
 
 Shops that have turned on **Settings > Automatically check for updates** then see a notice for a newer release whose signed manifest matches. The checkbox is saved on the shop computer. It stays off until someone turns it on. `EZ_NEST_UPDATES=0` forces checks off.
 
-An rc.11 shop that already saved update checks on will still have them on after it installs this fix. That is safe on this build: a notice is shown only when the signed manifest checks out, and the public key is still a placeholder, so nothing is offered until you replace it.
+An rc.11 or rc.12 shop that already saved update checks on will still have them on after it installs this fix. That is safe on this build: a notice is shown only when the signed manifest checks out, and the public key is still a placeholder, so nothing is offered until you replace it.
