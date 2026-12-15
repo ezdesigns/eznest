@@ -121,7 +121,7 @@ class WindowsBuildGuardTests(unittest.TestCase):
 
     def test_workflow_install_fails_unless_673_is_present(self):
         workflow = (build_windows.ROOT / '.github' / 'workflows' / 'windows-installer.yml').read_text(encoding='utf-8')
-        install, _rest = workflow.split('- name: Build the shop installer', 1)
+        install, _rest = workflow.split('- name: Build the shop app', 1)
         self.assertIn('https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe', install)
         self.assertIn('ExitCode', install)
         self.assertIn('Inno Setup 6.7.3 is not present after install', install)
@@ -141,6 +141,19 @@ class WindowsBuildGuardTests(unittest.TestCase):
         self.assertIn('SYSTEM:(OI)(CI)F', lockdown)
         self.assertIn('Administrators:(OI)(CI)F', lockdown)
         self.assertIn('${Account}:(OI)(CI)M', lockdown)
+
+    def test_signpath_is_release_only_and_final_bytes_are_checked(self):
+        workflow = (build_windows.ROOT / '.github/workflows/windows-installer.yml').read_text(encoding='utf-8')
+        condition = "if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}"
+        for title in ('Require approved SignPath configuration', 'Sign app with SignPath', 'Sign installer with SignPath', 'Accept only the signed installer'):
+            step = workflow.split('- name: ' + title, 1)[1].split('\n      - name:', 1)[0]
+            self.assertIn(condition, step)
+        self.assertIn("&& 'eznest-release' || 'eznest-ci'", workflow)
+        self.assertIn('secrets.SIGNPATH_API_TOKEN', workflow)
+        self.assertNotIn('secrets.WINDOWS_CERT', workflow)
+        self.assertLess(workflow.index('Sign app with SignPath'), workflow.index('Verify signed app and package installer'))
+        self.assertLess(workflow.index('Accept only the signed installer'), workflow.index('Write the checksum from version.json'))
+        self.assertLess(workflow.index('Require a signed installer for release builds'), workflow.index('Test actual fresh install'))
 
     def test_missing_pin_names_the_requirements_files(self):
         def missing(_name):

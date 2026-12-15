@@ -133,6 +133,8 @@ try {
   $version = (Get-Content (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
   Assert (Wait-ShopHealthy $version (Join-Path $app 'eznest.exe') 120) 'Installed server did not start as eznest-svc.'
   $savedShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
+  $counterChoice = Join-Path $app 'counter-sharing-default'
+  Assert ((Get-Content -LiteralPath $counterChoice -Raw).Trim() -eq '0') 'Installer did not preserve the unchecked public counter choice.'
   Assert (-not $savedShop.lan -and -not $savedShop.outputNetwork -and -not $savedShop.updates) 'Fresh setup must leave release notices off, and must not enable sharing.'
   $expectedChannel = if ($version -match '-(rc|beta|alpha)\.') { 'test' } else { 'stable' }
   Assert ($savedShop.channel -eq $expectedChannel) 'Release notices must follow the installed release channel.'
@@ -163,6 +165,7 @@ try {
   Assert ($reinstall.ExitCode -eq 0) 'Existing-install detection failed.'
   Assert (-not (Test-Path -LiteralPath $startup)) 'Host update created a second startup method.'
   Assert ((Get-LockedHash $shopFile) -eq $beforeShop) 'Maintenance install reset shop settings.'
+  Assert ((Get-Content -LiteralPath $counterChoice -Raw).Trim() -eq '0') 'Maintenance install reset the public counter opt-out.'
   Enable-ScheduledTask -TaskName eznest | Out-Null
   Assert ((Export-ScheduledTask -TaskName eznest) -eq $beforeTask) 'Maintenance install changed the limited startup task.'
   Start-ScheduledTask -TaskName eznest

@@ -1293,6 +1293,11 @@ class Handler(BaseHTTPRequestHandler):
                 current = load_shop(WORK)
                 save_shop(WORK, data.get('onyxPc') is True, current['lan'], setupComplete=True, **setup)
                 return self.send(200, shop_status())
+            if path == '/api/nest-counter/sharing':
+                if not (self.loopback_client() and self.token_ok()):
+                    return self.send(403, {'error': 'Change count sharing on the shop host PC.'})
+                nest_counter.set_sharing(WORK, data.get('enabled'))
+                return self.send(200, nest_counter.status(WORK))
             if path == '/api/shop':
                 if not self.loopback_client():
                     return self.send(403, {'error': 'Change shop settings on the shop computer.'})

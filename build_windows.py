@@ -192,6 +192,24 @@ def find_iscc():
         raise RuntimeError(f'Inno Setup {found_version} at {best} is older than 6.3, so installer/eznest.iss cannot compile (ExecAndLogOutput). Install Inno Setup 6.7.3, the version the Windows installer workflow uses: {INNO_SETUP_URL}')
     return str(best), best_version
 
+def write_windows_version(path, version):
+    """Give SignPath stable product metadata; never sign an unidentified binary."""
+    from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-rc\.\d+)?', version):
+        raise ValueError('Unsupported Windows release version.')
+    parts = tuple(int(item) for item in re.findall(r'\d+', version))
+    parts = (parts + (0, 0, 0, 0))[:4]
+    if any(item > 65535 for item in parts):
+        raise ValueError('Windows version numbers must fit 16 bits.')
+    strings = {'CompanyName': 'EZ Designs', 'FileDescription': 'eznest',
+               'FileVersion': version, 'ProductVersion': version, 'ProductName': 'eznest',
+               'OriginalFilename': 'eznest.exe', 'InternalName': 'eznest',
+               'LegalCopyright': 'Copyright (C) 2026 EZ Designs'}
+    info = VSVersionInfo(ffi=FixedFileInfo(filevers=parts, prodvers=parts, mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)),
+        kids=[StringFileInfo([StringTable('040904B0', [StringStruct(key, value) for key, value in strings.items()])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])
+    path.write_text(str(info), encoding='utf-8')
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--out',type=Path,required=True,help='Dedicated new build directory outside the source folder')
@@ -210,8 +228,11 @@ def main():
     for name,version in [('pyinstaller','6.22.3'),('pyinstaller-hooks-contrib','2026.7')]:
         pinned_distribution(name, version)
     out.mkdir(parents=True,exist_ok=True)
+    version_file = out / 'windows-version.txt'
+    write_windows_version(version_file, json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))['version'])
     if (out/'dist'/'eznest').exists():raise ValueError('The output already contains a build. Choose a new directory.')
     command=[sys.executable,'-m','PyInstaller','--noconfirm','--onedir','--windowed','--name','eznest','--icon',str(ROOT/'assets'/'eznest.ico'),'--distpath',str(out/'dist'),'--workpath',str(out/'work'),'--specpath',str(out),'--collect-all','spyrrow','--collect-all','pypdfium2','--collect-all','pypdfium2_raw','--hidden-import','installer_update','--hidden-import','output_pairing','--hidden-import','output_link','--hidden-import','output_credential','--hidden-import','output_gate','--exclude-module','tkinter']
+    command += ['--version-file', str(version_file)]
     for name in STATIC:command+=['--add-data',f'{ROOT/name}{os.pathsep}.']
     command+=['--add-data',f'{ROOT/"fonts"}{os.pathsep}fonts']
     for name in ['spyrrow','shapely','numpy','pypdf','pypdfium2','pillow','charset-normalizer','defusedxml']:command+=['--copy-metadata',name]

@@ -63,7 +63,7 @@ Test channel is off until the operator turns it on. Pre-releases are listed only
 
 ## Signing
 
-The Windows installer workflow builds an unsigned `eznest-setup.exe`. It does not read a certificate and it does not sign the file. Do not treat a CI artifact as a signed installer. Do not commit a certificate.
+PR and manual Windows installer runs build unsigned testing artifacts. Protected release runs use the two-stage SignPath integration, once the owner completes enrollment and environment setup. They sign the app before packaging and the finished installer afterward. No private certificate is exported to CI. See [SignPath setup](docs/signpath-release.md) and the [code signing policy](docs/code-signing-policy.md). Never treat an unsigned CI artifact as a signed installer.
 
 ## Tests for the shop scripts
 

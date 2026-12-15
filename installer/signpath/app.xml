@@ -1,0 +1,8 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters><parameter name="version" required="true" /></parameters>
+  <zip-file>
+    <pe-file path="eznest.exe" product-name="eznest" product-version="${version}" company-name="EZ Designs">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -194,6 +194,12 @@
     <p id="lan-restart" class="hint" hidden></p>
     </div>
     </details>
+    <details id="settings-counter" class="settings-section">
+      <summary>Public nest counter<span class="settings-summary-note">Your local count always stays here</span></summary>
+      <label class="check"><input id="counter-sharing" type="checkbox" disabled> Share our nest count</label>
+      <p class="hint">Send only the total and a random installation ID to OUTPUT for the public eznest counter. No files, names, or inventory. Turn this off any time; your local count keeps working. This does not remove totals already shared.</p>
+      <p id="counter-sharing-status" class="hint" role="status"></p>
+    </details>
     <details id="settings-updates" class="settings-section">
       <summary>App updates<span class="settings-summary-note">Get notified when a new version is ready</span></summary>
     <label class="check"><input id="updates" type="checkbox"> Automatically check for updates</label>
@@ -242,7 +248,7 @@
       </div>
       <p class="section-note">Connecting and sharing are separate choices. Artwork and customer information stay here.</p>
       <details class="privacy-details"><summary>What is shared?</summary>
-      <p>Separately, eznest automatically reports a completed-nest total and a random installation ID for the public website counter. No files, filenames, customer details or inventory are included. Existing explicit reporting opt-outs are respected. Your shop’s count appears below the workspace.</p>
+      <p>Public count sharing sends a completed-nest total and a random installation ID to the website counter. Turn it off in Settings → Public nest counter. No files, filenames, customer details or inventory are included. Your local count keeps working below the workspace.</p>
       <p>Connecting to OUTPUT is optional. Nesting, saving, and stock work without it. The connection is separate from sharing activity.</p>
       <p>Sent when you connect: this computer's name and this installation id, once, in the pairing request. Later check-ins send the app version. The shop credential authenticates those HTTPS requests. OUTPUT also sees this computer's IP address on those requests.</p>
       <p>Sent only after <strong>Enable sharing</strong>, and only for new activity: a stable installation id, opaque layout and request ids, the exact event time, the app version, the event type, a standard material category, and the measurement ranges below. Measured stock readings already on this host can be included. Earlier activity is excluded. A failed delivery is retried with the same event id. The shop stock ledger stays here.</p>

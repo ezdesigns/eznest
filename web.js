@@ -2447,6 +2447,28 @@ async function saveHotFolder() {
   }
 }
 
+async function refreshCounterSharing() {
+  const control = $('counter-sharing'), note = $('counter-sharing-status');
+  control.disabled = true;
+  try {
+    const value = await fetchJsonRetry('/api/nest-counter');
+    control.checked = value.sharingEnabled === true;
+    control.disabled = !hostComputer;
+    note.textContent = !hostComputer ? 'Change this on the shop host PC.' : (value.reporting === 'paused' && value.sharingEnabled ? 'Reporting is paused by this computer’s privacy settings.' : 'Changes save immediately.');
+  } catch { note.textContent = 'Could not load sharing preferences. Try opening Settings again.'; }
+}
+
+async function saveCounterSharing() {
+  const control = $('counter-sharing'), note = $('counter-sharing-status');
+  control.disabled = true;
+  try {
+    const value = await api('/api/nest-counter/sharing', {enabled: control.checked});
+    control.checked = value.sharingEnabled === true;
+    note.textContent = value.reporting === 'automatic' ? 'Sharing on. Your local count is unchanged.' : 'Sharing paused. Your local count keeps working.';
+  } catch (error) { await refreshCounterSharing(); note.textContent = error.message; }
+  finally { control.disabled = !hostComputer; }
+}
+
 async function saveSettings() {
   const button = $('save-settings'), note = $('settings-saved');
   const controls = [...$('settings').querySelectorAll('input, select, button')].map(node => [node, node.disabled]);
@@ -3570,7 +3592,9 @@ document.addEventListener('DOMContentLoaded', () => {
     dialog.scrollTop = 0;
     $('settings-title').focus({preventScroll:true});
     refreshStockPreview();
+    refreshCounterSharing();
   });
+  $('counter-sharing').addEventListener('change', saveCounterSharing);
   $('settings-stock-share').addEventListener('toggle', () => { if ($('settings-stock-share').open) refreshStockPreview(); });
   $('show-roll-names').addEventListener('change', refreshStockPreview);
   $('share-stock-summary').addEventListener('change', refreshStockPreview);

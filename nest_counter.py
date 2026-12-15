@@ -7,14 +7,48 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import threading
 import uuid
 
 SCHEMA = 'eznest-count/1'
 _DATABASE_LOCK = threading.RLock()
-DISCLOSURE = ('Ez Nest automatically sends this completed-nest total and a random installation ID '
-              'to OUTPUT for the public Ez Nest counter. No files, filenames, customer details, '
-              'or inventory are included. Nesting works offline.')
+DISCLOSURE = ('When sharing is on, eznest sends this completed-nest total and a random installation ID '
+              'to OUTPUT for the public counter. No files, filenames, customer details, '
+              'or inventory are included. Turn sharing off in Settings; your local count keeps working.')
+
+
+def installation_sharing_default():
+    root = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
+    path = root / 'counter-sharing-default'
+    try:
+        return path.read_text(encoding='utf-8').strip() == '1'
+    except FileNotFoundError:
+        return True  # Existing installations retain their previous default.
+    except OSError:
+        return False
+
+
+def sharing_enabled(directory):
+    path = Path(directory) / 'counter-sharing.json'
+    try:
+        value = json.loads(path.read_text(encoding='utf-8'))
+        return isinstance(value, dict) and value.get('enabled') is True
+    except FileNotFoundError:
+        return installation_sharing_default()
+    except (OSError, ValueError):
+        return False
+
+
+def set_sharing(directory, enabled):
+    if type(enabled) is not bool:
+        raise ValueError('Choose whether to share the public nest count.')
+    # A separate preference never rewrites jobs, inventory or the counter database.
+    path = Path(directory) / 'counter-sharing.json'
+    with _DATABASE_LOCK:
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps({'enabled': enabled}) + '\n', encoding='utf-8')
+        os.replace(temporary, path)
 
 
 @contextmanager
@@ -58,6 +92,8 @@ def record(directory, run_id, previous_id=None):
 
 def reporting_allowed(directory):
     # Existing explicit privacy choices remain effective; no OUTPUT account is linked.
+    if not sharing_enabled(directory):
+        return False
     choice = os.environ.get('EZ_NEST_COUNTER_UPLOADS', '')
     if choice == '0' or os.environ.get('EZ_NEST_DEV') == '1':
         return False
@@ -91,6 +127,7 @@ def snapshot(directory):
 def status(directory):
     value = snapshot(directory)
     return {'completedNests': value['completedNests'], 'startedAt': value['startedAt'],
+            'sharingEnabled': sharing_enabled(directory),
             'reporting': 'automatic' if reporting_allowed(directory) else 'paused', 'disclosure': DISCLOSURE}
 
 
