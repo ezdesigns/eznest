@@ -280,8 +280,10 @@ class ShopDeployTests(unittest.TestCase):
         self.assertNotIn('Read-Host', install)
         self.assertIn('-NonInteractive', script)
         self.assertNotIn('Name: "checkupdates"', script)
-        self.assertIn('Only fresh shop setup calls this. Upgrades preserve the saved choice.', script)
-        self.assertIn("Result := '0'", script)
+        self.assertIn('Only fresh shop setup calls this. An upgrade does not, so a saved opt-out stays.', script)
+        updates_flag = script.split('function UpdatesFlag', 1)[1].split('function IsUpgrade', 1)[0]
+        self.assertIn("Result := '1'", updates_flag)
+        self.assertNotIn("Result := '0'", updates_flag)
         self.assertIn('LicenseFile=..\\LICENSE', script)
         self.assertIn('AppCopyright=Copyright (C) 2026 EZ Designs', script)
         self.assertIn('-Updates', script)
@@ -360,6 +362,9 @@ class ShopDeployTests(unittest.TestCase):
         }):
             self.assertIn('/repos/example/nest/releases', shop_deploy.release_api())
             self.assertEqual(shop_deploy.issues_url(), 'https://github.com/example/nest/issues/new')
+            self.assertEqual(shop_deploy.support_email(), shop_deploy.SUPPORT_EMAIL)
+            self.assertIn('example.com', shop_deploy.SUPPORT_EMAIL)
+            self.assertNotIn(' ', shop_deploy.SUPPORT_EMAIL)
             self.assertEqual(shop_deploy.repo_for_release(), 'example/nest')
             self.assertTrue(shop_deploy.release_url_allowed(
                 'https://github.com/example/nest/releases/download/v1/eznest-setup.exe', repo='example/nest'))

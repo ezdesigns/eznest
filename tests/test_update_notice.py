@@ -186,16 +186,18 @@ class UpdateNoticeTests(unittest.TestCase):
         self.assertFalse(result['updateAvailable'])
         self.assertEqual(logs.output, ['WARNING:eznest.update:Update notice skipped: bad signature'])
 
-    def test_new_installs_default_update_notices_off(self):
+    def test_new_windows_installs_check_for_signed_updates(self):
         script = (ROOT / 'installer' / 'eznest.iss').read_text(encoding='utf-8')
         chunk = script.split('function UpdatesFlag', 1)[1].split('function IsUpgrade', 1)[0]
-        self.assertIn("Result := '0';", chunk)
-        self.assertNotIn("Result := '1';", chunk)
-        self.assertIsNotNone(re.search(r"Result := '0';", chunk))
+        self.assertIn("Result := '1';", chunk)
+        self.assertNotIn("Result := '0';", chunk)
         with tempfile.TemporaryDirectory() as folder, \
              patch('shop_deploy.sys.frozen', True, create=True), \
              patch('shop_deploy.sys.platform', 'win32'), patch.dict(os.environ):
             os.environ.pop('EZ_NEST_UPDATES', None)
+            self.assertTrue(shop_deploy.load_shop(folder)['updates'])
+            self.assertTrue(shop_deploy.updates_allowed(folder))
+            (Path(folder) / 'shop.json').write_text('{"updates": false}', encoding='utf-8')
             self.assertFalse(shop_deploy.load_shop(folder)['updates'])
             self.assertFalse(shop_deploy.updates_allowed(folder))
             shop_deploy.save_shop(folder, False, False, updates=True)

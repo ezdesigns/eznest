@@ -78,6 +78,11 @@ def reporting_allowed(directory):
                     return False
         except (OSError, sqlite3.Error, ValueError, TypeError):
             return False
+    # Settings can turn the public count off without turning update checks off.
+    # A missing shop file keeps the count on.
+    from shop_deploy import load_shop
+    if load_shop(directory).get('shareNestCount') is False:
+        return False
     return True
 
 

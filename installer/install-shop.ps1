@@ -9,7 +9,7 @@ param(
   [string]$OnyxPc = '0',
   [string]$Lan = '0',
   [string]$StartAtBoot = '0',
-  [string]$Updates = '0',
+  [string]$Updates = '1',
   [string]$ReleaseVersion = '',
   # localsubnet, or the designer PCs' IPv4 addresses separated by commas.
   [string]$LanPeers = 'localsubnet',

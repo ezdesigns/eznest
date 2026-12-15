@@ -197,7 +197,9 @@
     <details id="settings-updates" class="settings-section">
       <summary>App updates<span class="settings-summary-note">Get notified when a new version is ready</span></summary>
     <label class="check"><input id="updates" type="checkbox"> Automatically check for updates</label>
-    <p class="hint">We’ll let you know when an update is ready. You choose when to install it.</p>
+    <p class="hint">A notice appears only for a signed release. Nothing installs until you choose Update, and that waits until the current job is finished.</p>
+    <label class="check"><input id="share-nest-count" type="checkbox" checked> Send the public nest count</label>
+    <p class="hint">After a layout is finished, Ez Nest sends that count and a random installation ID. No files or customer details. Uncheck to keep the count on this PC only.</p>
     <details id="settings-preview" class="saving-extra"><summary>Testing newer versions</summary><p class="hint">Preview releases may have unfinished features.</p><label class="check"><input id="test-channel" type="checkbox"> Include preview releases</label></details>
     <label class="check" hidden><input id="output-network" type="checkbox"> Share capacity with the OUTPUT network</label>
     <p id="output-note" class="hint" hidden>Off. Sharing capacity and availability is a separate opt-in and does not send that information. Connecting this computer to OUTPUT is optional and is not this switch.</p>
@@ -675,7 +677,7 @@
       <p id="job-checks" class="hint"></p>
       <p id="sheet-id" class="sheet-id" hidden aria-label="Sheet ID"></p>
     </details>
-    <a id="report" class="workspace" target="_blank" rel="noopener noreferrer" href="https://github.com/ezdesigns/eznest/issues/new?template=tester-problem.yml">Report a problem</a>
+    <a id="report" class="workspace" target="_blank" rel="noopener noreferrer" href="https://github.com/ezdesigns/eznest/issues/new?template=bug_report.yml">Report a problem</a>
   </div>
 </details>
 <button id="feedback-open" type="button" aria-label="Send feedback"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 9h10M7 13h7" stroke="currentColor" stroke-width="1.8"/></svg><span>Feedback</span></button>
@@ -686,6 +688,8 @@
   <label>What happened, or what would make this easier?<textarea id="feedback-message" maxlength="4000" rows="5"></textarea></label>
   <label class="check"><input id="feedback-numbers" type="checkbox"> Include layout numbers (optional)</label>
   <p class="hint">App version is included. No customer files are attached. Leave customer details out of your message.</p>
+  <p class="hint">GitHub opens a draft if you have an account. You can also email the same note. The address below is a placeholder until the owner replaces it.</p>
+  <a id="feedback-email" href="mailto:REPLACE_BEFORE_LAUNCH@example.com">Email feedback</a>
   <details><summary>Report details &amp; save a copy</summary><pre id="feedback-preview"></pre><button id="feedback-download" type="button">Save report</button><p>GitHub opens a draft for you to submit. Repository access is required; you can save a copy to share yourself instead.</p></details>
   <div class="folder-actions"><button id="feedback-close" class="link" type="button">Cancel</button><button id="feedback-send" class="primary" type="button">Continue to GitHub</button></div>
 </dialog>

@@ -113,6 +113,14 @@ class CounterTests(unittest.TestCase):
                 with self.assertRaises(ValueError): counter.send_once(self.root, send=lambda _:bad)
         self.assertEqual(counter.snapshot(self.root)['acknowledged'], 0)
 
+    def test_settings_can_keep_the_public_count_on_this_pc(self):
+        with patch.dict(os.environ, {'EZ_NEST_DEV': '0', 'EZ_NEST_COUNTER_UPLOADS': '', 'EZ_NEST_OUTPUT_UPLOADS': ''}):
+            self.assertTrue(counter.reporting_allowed(self.root))
+            (self.root / 'shop.json').write_text('{"shareNestCount": false}', encoding='utf-8')
+            self.assertFalse(counter.reporting_allowed(self.root))
+            (self.root / 'shop.json').write_text('{"shareNestCount": true}', encoding='utf-8')
+            self.assertTrue(counter.reporting_allowed(self.root))
+
     def test_count_permission_is_separate_from_output_activity(self):
         with patch.dict(os.environ, {'EZ_NEST_DEV':'0', 'EZ_NEST_OUTPUT_UPLOADS':'0', 'EZ_NEST_COUNTER_UPLOADS':'1'}):
             self.assertTrue(counter.reporting_allowed(self.root))

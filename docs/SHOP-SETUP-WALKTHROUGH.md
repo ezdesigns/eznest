@@ -211,7 +211,7 @@ Fields:
 | --- | --- |
 | `onyxPc` | `true` when this PC holds the hot folder / runs ONYX. `false` otherwise. It picks the example path (`C:\RIP\Example RIP Input` when true, `\\RIP\Example RIP Input` when false). It does not connect the folder by itself. |
 | `lan` | `true` when Shop network was selected. This is a saved flag. It does not open the network. The process must be started with `--lan`, and a PIN must already be saved. |
-| `updates` | `false` by default. Background update checks also need the process environment `EZ_NEST_UPDATES=1`. Both must be on. The installer checkbox only saves this flag. |
+| `updates` | `true` on a new Windows install when the key is missing. A saved `false` stays off. `EZ_NEST_UPDATES=0` forces checks off. Unset does not turn checks on. A notice still requires the signed manifest, and installing waits for a click after the current job is done. |
 | `outputNetwork` | `false` by default. This is **Join OUTPUT network**. That control is hidden in the page. Turning it on does not open a connection and does not send anything. It is not OUTPUT sharing. Leave it `false`. |
 | `printer` | Printer name, up to 80 characters. May be empty. |
 | `hotFolder` | Hot-folder path, up to 400 characters. May be empty until first-run setup. |
