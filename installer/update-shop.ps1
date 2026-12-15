@@ -20,10 +20,84 @@ function Assert-AppTree([string]$Root) {
   }
 }
 
-function Assert-Publisher([string]$File, [string]$Thumbprint) {
+function Get-PublisherSubjectKey([string]$Subject) {
+  if ([string]::IsNullOrWhiteSpace($Subject)) { return $null }
+  $text = $Subject.Trim()
+  if ($text -match '[\r\n]') { return $null }
+  $oids = @{
+    '2.5.4.3' = 'CN'; '2.5.4.10' = 'O'; '2.5.4.11' = 'OU'; '2.5.4.7' = 'L'
+    '2.5.4.8' = 'ST'; '2.5.4.6' = 'C'; '1.2.840.113549.1.9.1' = 'EMAILADDRESS'
+  }
+  $aliases = @{ 'S' = 'ST'; 'E' = 'EMAILADDRESS'; 'EMAIL' = 'EMAILADDRESS' }
+  $parts = New-Object System.Collections.Generic.List[string]
+  $buf = New-Object System.Text.StringBuilder
+  $quoted = $false
+  $escape = $false
+  foreach ($char in $text.ToCharArray()) {
+    if ($escape) { [void]$buf.Append($char); $escape = $false; continue }
+    if ($char -eq '\') { $escape = $true; continue }
+    if ($char -eq '"') { $quoted = -not $quoted; continue }
+    if (($char -eq ',') -and -not $quoted) { $parts.Add($buf.ToString()); [void]$buf.Clear(); continue }
+    [void]$buf.Append($char)
+  }
+  if ($escape -or $quoted) { return $null }
+  $parts.Add($buf.ToString())
+  $pairs = New-Object System.Collections.Generic.List[string]
+  foreach ($part in $parts) {
+    $piece = $part.Trim()
+    if (-not $piece.Contains('=')) { return $null }
+    $eq = $piece.IndexOf('=')
+    $key = $piece.Substring(0, $eq).Trim().ToUpperInvariant()
+    $value = [regex]::Replace($piece.Substring($eq + 1), '\s', '')
+    if ($key.StartsWith('OID.')) { $key = $key.Substring(4) }
+    if ($oids.ContainsKey($key)) { $key = $oids[$key] }
+    elseif ($aliases.ContainsKey($key)) { $key = $aliases[$key] }
+    if ($key -notmatch '^[A-Z0-9.]+$' -or -not $value) { return $null }
+    $pairs.Add(($key + '=' + $value))
+  }
+  if ($pairs.Count -eq 0) { return $null }
+  return (($pairs | Sort-Object) -join '|')
+}
+
+function Test-SamePublisherSubject([string]$Actual, [string]$Expected) {
+  $left = Get-PublisherSubjectKey $Actual
+  $right = Get-PublisherSubjectKey $Expected
+  return ($null -ne $left -and $left -eq $right)
+}
+
+function Get-PinnedPublisherSubject([string]$Pin) {
+  if ([string]::IsNullOrWhiteSpace($Pin)) { return $null }
+  $pin = $Pin.Trim()
+  if ($pin -match '[\r\n]') { return $null }
+  $subject = $null
+  if ($pin -notmatch '(?i)thumbprint=' -and $pin -match '(?i)^subject=(.+)$') {
+    $subject = $Matches[1].Trim()
+  } elseif ($pin -match '(?i)^thumbprint=(?:(?<algo>sha1|sha256):)?(?<thumb>[0-9A-Fa-f]+);subject=(?<subject>.+)$') {
+    $algo = if ($Matches['algo']) { $Matches['algo'].ToLowerInvariant() } else { '' }
+    $thumb = $Matches['thumb']
+    $lengthOk = ($algo -eq 'sha1' -and $thumb.Length -eq 40) -or
+      ($algo -eq 'sha256' -and $thumb.Length -eq 64) -or
+      ($algo -eq '' -and ($thumb.Length -eq 40 -or $thumb.Length -eq 64))
+    if (-not $lengthOk) { return $null }
+    $subject = $Matches['subject'].Trim()
+  } else { return $null }
+  if ([string]::IsNullOrWhiteSpace($subject) -or -not (Get-PublisherSubjectKey $subject)) { return $null }
+  return $subject
+}
+
+function Assert-Publisher([string]$File, [string]$Publisher) {
   $signature = Get-AuthenticodeSignature -LiteralPath $File
-  if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
-      $signature.SignerCertificate.Thumbprint -ne $Thumbprint) {
+  if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+    throw 'The update publisher signature is missing, invalid or different. The current app was kept.'
+  }
+  $subject = Get-PinnedPublisherSubject $Publisher
+  if ($subject) {
+    if (-not (Test-SamePublisherSubject $signature.SignerCertificate.Subject $subject)) {
+      throw 'The update publisher signature is missing, invalid or different. The current app was kept.'
+    }
+    return
+  }
+  if ($signature.SignerCertificate.Thumbprint -ne $Publisher.Trim()) {
     throw 'The update publisher signature is missing, invalid or different. The current app was kept.'
   }
 }
@@ -152,8 +226,10 @@ function Invoke-ShopUpdate {
   $app = Join-Path $root 'eznest.exe'
   $task = Get-ScheduledTask -TaskName 'eznest' -TaskPath '\' -ErrorAction Stop
   Assert-ShopTask $task $app $data
-  $publisher = (Get-Content -LiteralPath (Join-Path $root 'update-publisher.txt') -Raw).Trim()
-  if ($publisher -notmatch '^[0-9A-Fa-f]{40}$') { throw 'No trusted update publisher is configured.' }
+  $publisher = (Get-Content -LiteralPath (Join-Path $root 'update-publisher.txt') -Raw).Trim().TrimStart([char]0xFEFF)
+  if (-not (Get-PinnedPublisherSubject $publisher) -and $publisher -notmatch '^[0-9A-Fa-f]{40}$') {
+    throw 'No trusted update publisher is configured.'
+  }
   Assert-Publisher $app $publisher
   $previous = (Get-Content -LiteralPath (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
   $pendingPath = Join-Path $data 'updates\pending.json'

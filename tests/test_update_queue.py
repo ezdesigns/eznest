@@ -35,6 +35,8 @@ class UpdateQueueTests(unittest.TestCase):
                 self.assertFalse(managed_update.supported(root))
                 (root/'update-publisher.txt').write_text('A'*40)
                 self.assertTrue(managed_update.supported(root))
+                (root/'update-publisher.txt').write_text('subject=CN=Ez Designs, O=Ez Designs')
+                self.assertTrue(managed_update.supported(root))
                 self.assertFalse(managed_update.supported(Path(temp)))
                 (root/'update-publisher.txt').write_text('not a publisher')
                 self.assertFalse(managed_update.supported(root))
