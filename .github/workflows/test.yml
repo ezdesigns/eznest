@@ -75,7 +75,10 @@ jobs:
         run: node tests/test_illustrator_bridge.cjs
       - name: Test the shop install and uninstall scripts
         shell: pwsh
-        run: pwsh -NoProfile -File tests/test_shop_scripts.ps1
+        run: |
+          pwsh -NoProfile -File tests/test_shop_scripts.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File tests/test_signpath_verifier.ps1
       - name: Test the administrator update helper without system changes
         shell: pwsh
         run: pwsh -NoProfile -File tests/test_update_helper.ps1
