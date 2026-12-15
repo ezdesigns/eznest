@@ -65,13 +65,23 @@ class FakeGitHub:
 
 
 class WindowsPreviewPolicyTests(unittest.TestCase):
-    def test_only_the_exact_owner_approved_preview_can_be_unsigned(self):
-        for version in ('1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11', '1.0.0-rc.12'):
+    def test_every_release_including_release_candidates_requires_signing(self):
+        for version in ('1.0.0-rc.8', '1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11', '1.0.0-rc.12',
+                        '1.0.0-rc.13', '1.0.0-rc.100', '1.0.0', '1.0.1', '2.0.0-beta.1'):
             with self.subTest(version=version):
-                self.assertFalse(release.plan(FakeGitHub(), event(), version)['windows_require_signed'])
-        for version in ('1.0.0-rc.8', '1.0.0-rc.13', '1.0.0-rc.100', '1.0.0', '1.0.1', '2.0.0-beta.1'):
-            with self.subTest(version=version):
-                self.assertTrue(release.plan(FakeGitHub(), event(), version)['windows_require_signed'])
+                state = release.plan(FakeGitHub(), event(), version)
+                self.assertTrue(state['windows_require_signed'])
+                self.assertTrue(state['should_release'])
+
+    def test_unsigned_release_candidate_is_rejected_before_upload(self):
+        api = FakeGitHub()
+        payload = event()
+        with patch.object(release, 'plan', return_value={
+            'should_release': True, 'sha': COMMIT, 'version': '1.0.0-rc.12', 'tag': 'v1.0.0-rc.12',
+            'windows_require_signed': False, 'reason': 'New version, checked main commit.'}):
+            with self.assertRaises(release.ReleaseError):
+                release.publish(api, payload, '1.0.0-rc.12', Path('.'), upload=api.upload)
+        self.assertEqual(api.writes, [])
 
     def test_missing_policy_output_cannot_disable_release_signing(self):
         workflow = (release.ROOT / '.github/workflows/auto-release.yml').read_text(encoding='utf-8')

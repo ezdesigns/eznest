@@ -67,11 +67,11 @@ the host.
 keeps the browser workspace open when OUTPUT cannot be reached. The check-in
 record is bound to the shop credential. A missing or unreadable record keeps
 a browser that has not chosen **Skip** on **Connect to OUTPUT (optional)**
-until a live check-in succeeds. A check-in record written by the previous build has no
-signature. If the credential is still present, the time is not ahead of this
-computer, and the record is under 14 days old, the first load signs it and
-the offline grace continues. Any other unsigned record keeps a browser that
-has not chosen **Skip** on **Connect to OUTPUT (optional)**. A time ahead of this computer is not a current check-in.
+until a live check-in succeeds. A check-in file does not open that status by
+itself. Pairing or a live check-in in this process has to succeed first; a
+missing file, an unsigned record, or a signature written only on this computer
+stays closed. After that success, offline grace applies to later unreachable
+check-ins. A time ahead of this computer is not a current check-in.
 A banner appears after 3 days offline. After 14 days without a successful
 check-in, the next page load shows **Connect to OUTPUT (optional)** in a
 browser that has not chosen **Skip**, until a check-in succeeds.

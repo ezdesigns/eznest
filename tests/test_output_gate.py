@@ -430,18 +430,147 @@ class GateTests(unittest.TestCase):
         payload = {'v': 1, 'lastOkAt': last_ok, 'lastAttemptAt': last_ok, 'reason': ''}
         output_gate._state_path(server.WORK).write_text(json.dumps(payload) + '\n', encoding='utf-8')
 
-    def test_unsigned_current_record_is_signed_on_first_load(self):
+    def test_unsigned_current_record_stays_closed(self):
         last_ok = int(time.time()) - (4 * output_gate.DAY_SECONDS)
         self._write_legacy(last_ok)
         status = output_gate.public_status(server.WORK, True)
-        self.assertTrue(status['ok'])
-        self.assertIn('unreachable', status['banner'])
-        raw = json.loads(output_gate._state_path(server.WORK).read_text(encoding='utf-8'))
-        self.assertTrue(output_gate._mac_ok(TOKEN, raw))
-        self.assertEqual(raw['lastOkAt'], last_ok)
-        again = output_gate.public_status(server.WORK, True)
-        self.assertTrue(again['ok'])
-        self.assertEqual(again['banner'], status['banner'])
+        self.assertFalse(status['ok'])
+        self.assertEqual(status['state'], 'unchecked')
+        raw = output_gate._state_path(server.WORK).read_text(encoding='utf-8')
+        self.assertNotIn('mac', raw)
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+
+    def test_missing_side_or_state_files_do_not_reopen_an_unsigned_record(self):
+        os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '1'
+        os.environ['EZ_NEST_OUTPUT_TOKEN'] = TOKEN
+        last_ok = int(time.time()) - output_gate.DAY_SECONDS
+        unsigned = json.dumps({'v': 1, 'lastOkAt': last_ok, 'lastAttemptAt': last_ok, 'reason': ''}) + '\n'
+
+        def wipe(names):
+            for name in names:
+                path = {
+                    'history': output_gate._history_path(server.WORK),
+                    'revocation': output_gate._revocation_path(server.WORK),
+                    'state': output_gate._state_path(server.WORK),
+                }[name]
+                path.unlink(missing_ok=True)
+
+        def plant():
+            output_gate._state_path(server.WORK).write_text(unsigned, encoding='utf-8')
+
+        cases = (
+            ('history',),
+            ('history', 'state'),
+            ('history', 'revocation'),
+            ('history', 'revocation', 'state'),
+        )
+        for names in cases:
+            with self.subTest(deleted=names):
+                self.pair()
+                output_gate.check_in(server.WORK, transport=lambda *_: (401, b'{"error":{"code":"revoked"}}'))
+                self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+                wipe(names)
+                plant()
+                status = output_gate.public_status(server.WORK, True)
+                self.assertFalse(status['ok'])
+                self.assertNotEqual(status['state'], 'ok')
+                self.assertNotIn('"mac"', output_gate._state_path(server.WORK).read_text(encoding='utf-8'))
+                calls = []
+
+                def offline(*_args):
+                    calls.append('offline')
+                    raise output_gate.Offline
+
+                self.assertFalse(output_gate.check_in(server.WORK, transport=offline)['ok'])
+                self.assertNotIn('"mac"', output_gate._state_path(server.WORK).read_text(encoding='utf-8'))
+                for name in ('history', 'revocation', 'state'):
+                    path = {
+                        'history': output_gate._history_path(server.WORK),
+                        'revocation': output_gate._revocation_path(server.WORK),
+                        'state': output_gate._state_path(server.WORK),
+                    }[name]
+                    path.unlink(missing_ok=True)
+
+        self._write_legacy(last_ok)
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+        self.assertNotIn('mac', output_gate._state_path(server.WORK).read_text(encoding='utf-8'))
+
+    def test_forged_local_mac_does_not_open_the_gate(self):
+        output_credential.save(server.WORK, TOKEN)
+        os.environ['EZ_NEST_OUTPUT_UPLOADS'] = '1'
+        os.environ['EZ_NEST_OUTPUT_TOKEN'] = TOKEN
+        stamp = int(time.time()) - 30
+        body = output_gate._signed_body({
+            'lastOkAt': stamp,
+            'lastAttemptAt': stamp,
+            'reason': '',
+            'credential': output_gate.credential_fingerprint(TOKEN),
+            'revoked': [],
+        })
+        machine_id = output_gate.credential_fingerprint('local-machine')
+        output_gate._write_state(server.WORK, dict(body, mac=machine_id))
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+        self.assertNotEqual(output_gate.link_status(server.WORK, True)['state'], 'connected')
+
+        output_gate._write_state(server.WORK, dict(body, mac=output_gate._mac(TOKEN, body)))
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+        self.assertNotEqual(output_gate.link_status(server.WORK, True)['state'], 'connected')
+
+        def offline(*_args):
+            raise output_gate.Offline
+
+        self.assertFalse(output_gate.check_in(server.WORK, transport=offline)['ok'])
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+
+        def allow(raw, token):
+            self.assertEqual(token, TOKEN)
+            self.assertEqual(json.loads(raw), {'appVersion': VERSION})
+            return 200, b'{"outcome":"ok"}'
+
+        self.assertTrue(output_gate.check_in(server.WORK, transport=allow)['ok'])
+
+    def test_grant_keeps_the_body_just_written(self):
+        output_credential.save(server.WORK, TOKEN)
+        stamped = int(time.time()) - 30
+        forged_ok = stamped + 5
+        real_write = output_gate._write_state
+
+        def replace_after_write(directory, payload):
+            real_write(directory, payload)
+            forged = output_gate._signed_body({
+                'lastOkAt': forged_ok,
+                'lastAttemptAt': forged_ok,
+                'reason': '',
+                'credential': payload.get('credential'),
+                'revoked': payload.get('revoked') or [],
+            })
+            stored = dict(forged)
+            stored['mac'] = output_gate._mac(TOKEN, forged)
+            output_gate._state_path(directory).write_text(json.dumps(stored) + '\n', encoding='utf-8')
+
+        with patch.object(output_gate, '_write_state', side_effect=replace_after_write):
+            output_gate.note_paired(server.WORK, now=stamped)
+        granted = output_gate._GRANTED[output_gate._directory_key(server.WORK)]
+        written = output_gate._canonical(output_gate._signed_body({
+            'lastOkAt': stamped,
+            'lastAttemptAt': stamped,
+            'reason': '',
+            'credential': output_gate.credential_fingerprint(TOKEN),
+            'revoked': [],
+        }))
+        self.assertEqual(granted, written)
+        self.assertNotIn(str(forged_ok).encode(), granted)
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+
+        def allow(_raw, _token):
+            return 200, b'{"outcome":"ok"}'
+
+        checked = int(time.time())
+        with patch.object(output_gate, '_write_state', side_effect=replace_after_write):
+            self.assertFalse(output_gate.check_in(server.WORK, transport=allow, now=checked)['ok'])
+        granted = output_gate._GRANTED[output_gate._directory_key(server.WORK)]
+        self.assertIn(str(checked).encode(), granted)
+        self.assertNotIn(str(forged_ok).encode(), granted)
 
     def test_unsigned_old_future_or_missing_record_stays_closed(self):
         self._write_legacy(int(time.time()) - output_gate.CHECK_IN_MAX_AGE - 30)

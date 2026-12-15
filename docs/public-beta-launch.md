@@ -57,9 +57,9 @@ No customer data is needed.
 - [ ] Landing deployed with the actual published version and verified download links.
 - [x] Installer maintenance acceptance preserves members, drafts and inventory. The isolated Nest 693 hotfix was applied to the live shop without moving its data folder.
 
-The repository's `docs/automatic-release.md` allows the specifically approved
-unsigned rc.9, rc.10 and rc.11 previews. Future versions still require trusted
-signing; neither platform's remaining release gates are bypassed. Mac retains its separate signed/notarized acceptance
+The repository's `docs/automatic-release.md` requires trusted signing for every
+release, including release candidates. Neither platform's remaining release gates
+are bypassed. Mac retains its separate signed/notarized acceptance
 requirements; Windows testing does not certify Mac compatibility.
 
 ## Honest testing scope
