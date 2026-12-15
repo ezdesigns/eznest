@@ -73,11 +73,9 @@ def plan(github, event, version):
     version_key(version)
     tag = 'v' + version
     tip = github.request('GET', f'repos/{REPO}/git/ref/heads/main')['object']['sha']
-    # rc.12 is a proposed manual-preview exception; obtain owner approval before merging its release PR.
-    # Earlier explicit approvals: rc.9 (2026-11-12), rc.10 (2026-11-18), rc.11 (2026-12-09).
-    # All other versions, including future release candidates, require signing.
+    # Every release, including release candidates, fails closed unless Windows is signed.
     result = {'should_release': False, 'sha': commit, 'version': version, 'tag': tag,
-              'windows_require_signed': version not in ('1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11', '1.0.0-rc.12')}
+              'windows_require_signed': True}
     if tip != commit:
         return {**result, 'reason': 'A newer main commit supersedes this CI run.'}
     existing = None
@@ -153,15 +151,13 @@ def publish(github, event, version, directory, *, upload=None):
     state = plan(github, event, version)
     if not state['should_release']:
         return state
+    if state.get('windows_require_signed') is not True:
+        raise ReleaseError('A Windows release must be signed.')
     files = checked_assets(directory, version, state['sha'])
     tag = state['tag']
     release = next((r for r in github.releases() if r['tag_name'] == tag), None)
     if release is None:
-        windows_note = ('Windows x64: signed installer; installed acceptance checks passed.\n'
-                        if state['windows_require_signed'] else
-                        'Windows x64: unsigned testing preview, approved for manual installation only. '
-                        'Windows may show an unknown-publisher warning. Protected one-click updates remain unavailable. '
-                        'Fresh install, startup, update and uninstall checks passed on clean Windows runners.\n')
+        windows_note = 'Windows x64: signed installer; installed acceptance checks passed.\n'
         notes = (f'EZNest {version}\n\nSource: `{state["sha"]}`.\n\n'
                  + windows_note + '\n'
                  'Mac: Apple Silicon/macOS 26 experimental preview, new test installations only. '
