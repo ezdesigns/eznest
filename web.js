@@ -14,6 +14,8 @@ let folderView = null;
 let browsingFolders = false;
 let kits = [];
 let stickers = [];
+let stickerMixes = [], stickerMixBusy = false;
+let loadedStickerMix = null;
 let fillPanelOpened = false;
 let fileSerial = 0;
 let current = null;
@@ -37,7 +39,7 @@ let presetEditor = null;
 let activeMaterial = '';
 let draftRevision = null, draftEnabled = false, draftDirty = false, draftPending = null, draftError = null;
 const draftAssets = new Set();
-const DRAFT_FIELDS = ['material','unit','preset-name','roll','width','nest-width','mark-margin','gap','margin','rotations','sheet','print-layout','roll-length','roll-cost','available-length','low-stock','auto-bleed','bleed','cost','sets','nesting-effort','generic-cut','thru-name','kiss-name','cut-preset','draw-marks'];
+const DRAFT_FIELDS = ['material','unit','preset-name','roll','width','nest-width','mark-margin','gap','margin','rotations','sheet','print-layout','roll-length','roll-cost','available-length','low-stock','auto-bleed','bleed','cost','sets','nesting-effort','generic-cut','thru-name','kiss-name','cut-preset','draw-marks','sticker-mix-limit','sticker-mix-skip','sticker-mix-material'];
 
 function draftNotice(message, error = false) {
   $('draft-status').hidden = !message;
@@ -49,7 +51,7 @@ function draftNotice(message, error = false) {
 function draftSnapshot(entries = [...kits, ...stickers], fields = {}, handoff = illustratorHandoff) {
   return {
     entries: entries.map(entry => ({id:entry.id, name:entry.name, sourceFile:entry.sourceFile || entry.name,
-      revision:entry.revision, role:entry.role, sets:entry.sets, unresolved:!!entry.unresolved,
+      revision:entry.revision, role:entry.role, sets:entry.sets, selected:entry.selected !== false, unresolved:!!entry.unresolved,
       raw:JSON.stringify(entry.data)})),
     fields: {...Object.fromEntries(DRAFT_FIELDS.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])), ...fields},
     illustrator: handoff ? {id:handoff.id, documentId:handoff.documentId} : null
@@ -112,7 +114,7 @@ async function flushDraft() {
 
 function restoreDraft(record) {
   const draft = record.draft;
-  const entries = draft.entries.map(entry => ({...entry, data:record.assets[entry.dataKey], origin:'files', selected:true, status:'ready', materialId:'web-roll'}));
+  const entries = draft.entries.map(entry => ({...entry, data:record.assets[entry.dataKey], origin:'files', selected:entry.selected !== false, status:'ready', materialId:'web-roll'}));
   kits = entries.filter(entry => entry.role === 'required');
   stickers = entries.filter(entry => entry.role === 'fill');
   for (const entry of draft.entries) draftAssets.add(entry.dataKey);
@@ -573,7 +575,7 @@ function namedCuts(markup) {
 
 function cutTotals() {
   const totals = {thru: 0, kiss: 0, contour: 0};
-  for (const entry of [...kits, ...stickers]) {
+  for (const entry of [...kits, ...stickers].filter(e => e.selected !== false)) {
     if (entry.data.format === 'pdf') {
       for (const part of entry.data.parts) for (const key of Object.keys(totals)) totals[key] += part.cutCounts?.[key] || 0;
     } else {
@@ -600,7 +602,7 @@ function mappedOperation(source, name) {
 
 function unknownRefs() {
   const found = [];
-  for (const entry of [...kits, ...stickers]) {
+  for (const entry of [...kits, ...stickers].filter(e => e.selected !== false)) {
     for (const part of entry.data?.parts || []) {
       for (const ref of part.cutRefs || []) {
         const operation = mappedOperation(ref.source, ref.name);
@@ -640,6 +642,8 @@ function inputIssue() {
 }
 
 function quantityIssue() {
+  if (stickers.some(e => e.selected !== false) && $('sticker-mix-material').value && $('sticker-mix-material').value !== $('material').value) return 'These stickers were added for another material. Clear them or choose a matching mix.';
+  if (stickers.length && (!Number.isInteger(Number($('sticker-mix-limit').value)) || Number($('sticker-mix-limit').value) < 1 || Number($('sticker-mix-limit').value) > PIECE_CAP)) return 'Enter a whole mix maximum from 1 to 5000';
   if (stickers.some(entry => !Number.isInteger(entry.sets) || entry.sets < 1 || entry.sets > PIECE_CAP)) return 'Enter a sticker quantity from 1 to ' + PIECE_CAP;
   if (!kits.length) return '';
   let total = 0;
@@ -800,17 +804,24 @@ function renderStickers() {
     image.alt = ''; image.loading = 'lazy';
     if (part.preview) image.src = part.preview;
     const name = document.createElement('span'); name.className = 'sticker-name'; name.textContent = entry.name;
+    const choose = document.createElement('input'); choose.type = 'checkbox'; choose.checked = entry.selected !== false;
+    choose.setAttribute('aria-label', 'Include ' + entry.name);
+    choose.addEventListener('change', () => { entry.selected = choose.checked; requestNest(); });
+    const dimensions = document.createElement('small'); dimensions.className = 'hint';
+    const bounds = part.points.reduce((b,p) => [Math.min(b[0],p[0]),Math.min(b[1],p[1]),Math.max(b[2],p[0]),Math.max(b[3],p[1])], [Infinity,Infinity,-Infinity,-Infinity]);
+    dimensions.textContent = `${((bounds[2]-bounds[0])/25.4).toFixed(2)} × ${((bounds[3]-bounds[1])/25.4).toFixed(2)} in incl. bleed`;
+    name.append(document.createElement('br'), dimensions);
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'link sticker-remove'; remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove sticker ' + entry.name);
     remove.addEventListener('click', () => { stickers = stickers.filter(item => item.id !== entry.id); renderStickers(); requestNest(); });
     const label = document.createElement('label'); label.className = 'sticker-quantity';
     const perPiece = part.sourcePieceCount || 1;
-    label.append(document.createTextNode(perPiece > 1 ? `Groups needed (${perPiece} stickers each)` : 'Quantity needed'));
+    label.append(document.createTextNode(perPiece > 1 ? `Maximum groups (${perPiece} stickers each)` : 'Maximum this run'));
     const input = document.createElement('input'); input.type = 'number'; input.min = '1'; input.max = String(PIECE_CAP); input.step = '1'; input.inputMode = 'numeric'; input.value = String(entry.sets);
     input.setAttribute('aria-label', 'Sticker quantity for ' + entry.name);
     input.addEventListener('input', () => { entry.sets = Number(input.value); requestNest(); });
     input.addEventListener('change', () => { if (!input.checkValidity() || !Number.isInteger(entry.sets)) status('Enter a whole sticker quantity from 1 to ' + PIECE_CAP + '.', true); });
-    label.append(input); row.append(image, name, remove, label); list.append(row);
+    label.append(input); row.append(choose, image, name, remove, label); list.append(row);
   }
   syncFiles();
 }
@@ -826,11 +837,85 @@ function showFillResult(state) {
     const added = item.sets * per, left = (item.maxSets - item.sets) * per;
     total += added;
     const row = document.createElement('li'), name = document.createElement('span'), numbers = document.createElement('span');
-    name.textContent = item.name; numbers.textContent = `${added.toLocaleString()} added · ${left.toLocaleString()} remaining`;
+    name.textContent = item.name; numbers.textContent = item.reason ? 'Not added: ' + item.reason : `${added.toLocaleString()} added · ${left.toLocaleString()} remaining`;
     row.append(name, numbers); $('fill-result-list').append(row);
   }
   $('fill-result-heading').textContent = total ? `+${total.toLocaleString()} extra ${total === 1 ? 'sticker' : 'stickers'}` : 'No extra stickers fitted';
-  $('fill-result-note').textContent = state.result?.fillLimited ? 'The fill search reached its limit. Remaining stickers are not included in this print.' : 'Remaining stickers are not included in this print.';
+  $('fill-result-note').textContent = 'Limits apply to this run. Unfilled stickers are not included.';
+}
+
+function stickerMixMessage(message) { $('sticker-mix-status').textContent = message; }
+
+async function refreshStickerMixes() {
+  const response = await fetch('/api/sticker-mixes', {headers:withToken({})});
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Saved mixes are unavailable.');
+  stickerMixes = data.mixes;
+  const select = $('sticker-mix-select'), previous = select.value;
+  select.replaceChildren(new Option('Choose a mix', ''));
+  for (const mix of stickerMixes) {
+    if (mix.material === $('material').value && (!kits.length || mix.format === kits[0].data.format)) {
+      select.add(new Option(mix.name + (mix.automatic ? ' · automatic' : ''), mix.id));
+    }
+  }
+  select.value = [...select.options].some(o => o.value === previous) ? previous : '';
+}
+
+async function useStickerMix(ident, automatic = false) {
+  if (!ident || !kits.length || busy || importing || saving || stickerMixBusy || current?.released || illustratorHandoff) return;
+  if (automatic && (stickers.length || $('sticker-mix-skip').checked || current?.result)) return;
+  if (!automatic && stickers.length && !confirm('Replace the stickers in this run with the saved mix? Your main job stays.')) return;
+  stickerMixBusy = importing = true; renderActions();
+  stickerMixMessage('Loading saved stickers…');
+  try {
+    await flushDraft();
+    const response = await api('/api/sticker-mixes/load', {id:ident, material:$('material').value, format:kits[0].data.format});
+    const limit = String(response.mix.maxPieces);
+    await persistDraft(draftSnapshot([...kits, ...response.entries], {'sticker-mix-limit':limit,'sticker-mix-material':response.mix.material}));
+    stickers = response.entries;
+    loadedStickerMix = response.mix;
+    $('sticker-mix-limit').value = limit;
+    $('sticker-mix-material').value = response.mix.material;
+    $('sticker-mix-name').value = response.mix.name;
+    $('sticker-mix-auto').checked = response.mix.automatic;
+    $('sticker-mix-select').value = response.mix.id;
+    current = null;
+    fillPanelOpened = true; $('sticker-fill').open = true;
+    renderStickers();
+    stickerMixMessage(`${response.mix.name} ready.`);
+  } finally { stickerMixBusy = importing = false; renderActions(); }
+  requestNest(false);
+}
+
+async function automaticStickerMix() {
+  if (!kits.length || stickers.length || current?.result || busy || importing || saving || $('sticker-mix-skip').checked) return;
+  await refreshStickerMixes();
+  const mix = stickerMixes.find(m => m.automatic && m.material === $('material').value && m.format === kits[0].data.format);
+  if (mix) await useStickerMix(mix.id, true);
+}
+
+async function saveStickerMix() {
+  if (busy || importing || saving || stickerMixBusy || !stickers.length) return;
+  const name = $('sticker-mix-name').value.trim(), material = $('material').value;
+  const maxPieces = Number($('sticker-mix-limit').value);
+  if ($('sticker-mix-material').value && $('sticker-mix-material').value !== material) { stickerMixMessage('Choose the material these stickers were added for.'); return; }
+  if (!name || !material || !Number.isInteger(maxPieces) || maxPieces < 1 || maxPieces > PIECE_CAP || !stickers.some(e => e.selected !== false)) {
+    stickerMixMessage('Name the mix, select at least one sticker, and enter a whole maximum from 1 to 5000.'); return;
+  }
+  stickerMixBusy = importing = true; renderActions();
+  try {
+    const entries = [];
+    for (const entry of stickers) {
+      const saved = await api('/api/sticker-mixes/artwork', {data:entry.data});
+      entries.push({asset:saved.asset, name:entry.name, sets:entry.sets, selected:entry.selected !== false});
+    }
+    const previous = loadedStickerMix?.name === name && loadedStickerMix?.material === material ? loadedStickerMix : null;
+    loadedStickerMix = await api('/api/sticker-mixes/save', {id:previous?.id, revision:previous?.revision,
+      name, material, maxPieces, entries, automatic:$('sticker-mix-auto').checked});
+    await refreshStickerMixes();
+    $('sticker-mix-select').value = loadedStickerMix.id;
+    stickerMixMessage('Mix saved for the shop. Original sizes and artwork kept.');
+  } finally { stickerMixBusy = importing = false; renderActions(); }
 }
 
 async function importStickers(fileList) {
@@ -844,9 +929,11 @@ async function importStickers(fileList) {
   try {
     await flushDraft();
     for (const file of files) added.push(...EZNQueue.stickerEntries(await readEntry(file)));
+    if (stickers.length && $('sticker-mix-material').value && $('sticker-mix-material').value !== $('material').value) throw Error('Clear stickers from the previous material first.');
     if (stickers.length + added.length > 800) throw Error('Add up to 800 different sticker designs to one run.');
     draftNotice('Saving…');
-    await persistDraft(draftSnapshot([...kits, ...stickers, ...added]));
+    await persistDraft(draftSnapshot([...kits, ...stickers, ...added], {'sticker-mix-material':$('material').value}));
+    $('sticker-mix-material').value = $('material').value;
     stickers.push(...added);
     current = null;
     $('sticker-fill').open = true;
@@ -1517,8 +1604,9 @@ async function nest() {
     if (inputIssue()) { busy = false; showBlocked(inputIssue()); return; }
     const roll = preset();
     const job = EZNQueue.compose([...kits, ...stickers], roll, 'combined');
+    if (job.fillJobs.length) job.fillMaxPieces = Number($('sticker-mix-limit').value);
     if (inventoryReady && shopInventory.materials.some(item => item.id === $('material').value)) job.inventoryMaterialId = $('material').value;
-    job.outputProfile = profileFor([...kits, ...stickers]);
+    job.outputProfile = profileFor([...kits, ...stickers].filter(e => e.selected !== false));
     job.webOptions = {units: $('unit').value, material: $('material').value, sets: sets(), genericCut: $('generic-cut').value,
       sectionLengthMm: $('sheet').value.trim() ? Number($('sheet').value) * scale() : null,
       rollCost: $('roll-cost').value.trim() ? Number($('roll-cost').value) : null,
@@ -1845,6 +1933,11 @@ function nextKit() {
   renderMaterialButtons();
   kits = [];
   stickers = [];
+  loadedStickerMix = null;
+  $('sticker-mix-material').value = '';
+  $('sticker-mix-limit').value = '100';
+  $('sticker-mix-skip').checked = false;
+  stickerMixMessage('');
   fillPanelOpened = false;
   $('sticker-fill').open = false;
   renderStickers();
@@ -2585,7 +2678,7 @@ async function importFiles(fileList, replace) {
     // import keeps the previous draft and layout intact.
     draftNotice('Saving…');
     status('Saving your job…');
-    await persistDraft(draftSnapshot(replace ? entries : [...kits, ...entries, ...stickers], replace ? {sets:'1'} : {}, replace ? null : illustratorHandoff));
+    await persistDraft(draftSnapshot(replace ? entries : [...kits, ...entries, ...stickers], replace ? {sets:'1','sticker-mix-limit':'100','sticker-mix-material':'','sticker-mix-skip':false} : {}, replace ? null : illustratorHandoff));
   } catch (error) {
     draftNotice(kits.length ? 'Previous job kept' : '');
     throw error;
@@ -2604,6 +2697,7 @@ async function importFiles(fileList, replace) {
   draftError = null;
   draftNotice('Saved · You can come back later');
   status('File ready. Click Start nesting.');
+  await automaticStickerMix().catch(error => stickerMixMessage(error.message));
 }
 
 function renameCut(markup, from, to) {
@@ -3789,6 +3883,23 @@ document.addEventListener('DOMContentLoaded', () => {
     finally { event.target.value = ''; }
   });
   $('add-stickers').addEventListener('click', () => $('sticker-upload').click());
+  $('sticker-fill').addEventListener('toggle', () => {
+    if ($('sticker-fill').open) refreshStickerMixes().catch(error => stickerMixMessage(error.message));
+  });
+  $('sticker-mix-load').addEventListener('click', () => useStickerMix($('sticker-mix-select').value).catch(error => stickerMixMessage(error.message)));
+  $('sticker-mix-save').addEventListener('click', () => saveStickerMix().catch(error => stickerMixMessage(error.message)));
+  $('clear-stickers').addEventListener('click', () => {
+    stickers = []; loadedStickerMix = null; $('sticker-mix-material').value = '';
+    $('sticker-mix-skip').checked = true; renderStickers(); requestNest(); stickerMixMessage('Stickers cleared for this run. Saved mixes stay in the shop.');
+  });
+  $('sticker-mix-limit').addEventListener('change', () => requestNest());
+  $('sticker-mix-skip').addEventListener('change', () => {
+    requestNest();
+    if (!$('sticker-mix-skip').checked) automaticStickerMix().catch(error => stickerMixMessage(error.message));
+  });
+  $('material').addEventListener('change', () => {
+    refreshStickerMixes().then(() => automaticStickerMix()).catch(error => stickerMixMessage(error.message));
+  });
   $('fill-spare-open').addEventListener('click', () => {
     fillPanelOpened = true; syncFiles(); $('sticker-fill').open = true;
     $('add-stickers').focus();

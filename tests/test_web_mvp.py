@@ -33,6 +33,53 @@ def launch_browser(playwright, *, args=()):
 
 
 class WebMvpTests(unittest.TestCase):
+    def test_saved_sticker_mix_auto_loads_without_nesting_and_keeps_choices(self):
+        from playwright.sync_api import sync_playwright, expect
+        with sync_playwright() as playwright:
+            browser, page = self.open_page(playwright)
+            try:
+                solves = []
+                page.on('request', lambda r: solves.append(r) if r.url.endswith('/api/solve') else None)
+                artwork = {'name':'Synthetic logos.pdf','mimeType':'application/pdf','buffer':mixed_fixture(generic=False,registration=False)}
+                page.set_input_files('#file', artwork)
+                page.wait_for_function('() => !importing && kits.length === 1')
+                page.locator('#sticker-fill > summary').click()
+                page.set_input_files('#sticker-upload', artwork)
+                page.wait_for_function('() => !importing && stickers.length === 2')
+                quantities = page.locator('#sticker-files input[type=number]')
+                quantities.nth(0).fill('5'); quantities.nth(1).fill('7')
+                page.locator('#sticker-files input[type=checkbox]').nth(1).uncheck()
+                page.locator('#sticker-mix-limit').fill('8')
+                page.locator('.sticker-mix-save summary').click()
+                page.fill('#sticker-mix-name', 'Shop logo variety')
+                page.check('#sticker-mix-auto')
+                page.click('#sticker-mix-save')
+                expect(page.locator('#sticker-mix-status')).to_contain_text('Mix saved', timeout=20000)
+                page.wait_for_function('() => !draftPending && !draftDirty && !draftError')
+                page.reload(); self.wait_ready(page)
+                self.assertEqual(page.evaluate('stickers.map(e => [e.sets,e.selected])'), [[5,True],[7,False]])
+                page.set_input_files('#file', artwork)
+                page.wait_for_function('() => !importing && !!loadedStickerMix')
+                self.assertEqual(page.evaluate('stickers.map(e => [e.sets,e.selected])'), [[5,True],[7,False]])
+                self.assertEqual(page.locator('#sticker-mix-limit').input_value(),'8')
+                self.assertEqual(solves, [])
+                # It is a choice, not an automatic search or an order deduction.
+                page.locator('#sticker-files input[type=checkbox]').nth(1).check()
+                page.select_option('#nesting-effort','5')
+                self.start_nesting(page)
+                page.wait_for_function('() => !busy && current?.result',timeout=90000)
+                self.assertEqual(page.evaluate('current.requestJob.fillMaxPieces'),8)
+                self.assertLessEqual(page.evaluate('current.result.fillSummary.reduce((n,s)=>n+s.pieces,0)'),8)
+                self.assertEqual(page.evaluate('current.result.usedLength'),page.evaluate('current.result.fillBaseLength'))
+                page.click('#nest-complete-close')
+                page.locator('#sticker-fill > summary').click()
+                page.set_viewport_size({'width':1366,'height':900})
+                page.screenshot(path=str(SCREENSHOTS/'sticker-mix-desktop.png'),full_page=True)
+                page.set_viewport_size({'width':390,'height':844})
+                page.screenshot(path=str(SCREENSHOTS/'sticker-mix-mobile.png'),full_page=True)
+                self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),390)
+            finally: browser.close()
+
     def test_unfinished_draft_survives_refresh_close_and_failed_save_without_nesting(self):
         from playwright.sync_api import sync_playwright, expect
         with sync_playwright() as playwright:
@@ -44,10 +91,10 @@ class WebMvpTests(unittest.TestCase):
                 page.wait_for_function('() => !importing && kits.length === 1')
                 page.locator('#files input').fill('3')
                 page.select_option('#nesting-effort','5')
-                page.locator('#sticker-fill summary').click()
+                page.locator('#sticker-fill > summary').click()
                 page.set_input_files('#sticker-upload', {'name':'Extras.pdf','mimeType':'application/pdf','buffer':mixed_fixture(generic=False,registration=False)})
                 page.wait_for_function('() => !importing && stickers.length === 2')
-                page.locator('#sticker-files input').nth(0).fill('17')
+                page.locator('#sticker-files input[type=number]').nth(0).fill('17')
                 page.wait_for_function('() => !draftPending && !draftDirty && !draftError')
                 expect(page.locator('#draft-status')).to_contain_text('Saved')
                 self.assertEqual(solves,[])
@@ -159,7 +206,7 @@ class WebMvpTests(unittest.TestCase):
                 page.wait_for_function('() => !importing && kits.length === 1')
                 self.assertEqual(solves, [])
                 expect(page.locator('#start-nesting')).to_have_text('Start nesting')
-                page.locator('#sticker-fill summary').click()
+                page.locator('#sticker-fill > summary').click()
                 page.set_input_files('#sticker-upload', original)
                 page.wait_for_function('() => !importing && stickers.length === 2')
                 # Two fast activations while stock refresh is pending start one search.
@@ -227,7 +274,7 @@ class WebMvpTests(unittest.TestCase):
                 raw = mixed_fixture(generic=False, registration=False)
                 page.set_input_files('#file', {'name':'Main.pdf','mimeType':'application/pdf','buffer':raw})
                 page.wait_for_function('() => !importing && kits.length === 1')
-                page.locator('#sticker-fill summary').click()
+                page.locator('#sticker-fill > summary').click()
                 page.set_input_files('#sticker-upload', {'name':'Stickers.pdf','mimeType':'application/pdf','buffer':raw})
                 page.wait_for_function('() => !importing && stickers.length === 2')
                 fields = page.locator('#sticker-files input[type=number]')
@@ -252,8 +299,8 @@ class WebMvpTests(unittest.TestCase):
                 page.screenshot(path=str(SCREENSHOTS/'gang-fill-result-desktop.png'), full_page=True)
                 page.reload(); self.wait_ready(page)
                 self.assertEqual(page.locator('#files li').count(), 1)
-                self.assertEqual(page.locator('#sticker-files input').nth(0).input_value(), '2')
-                self.assertEqual(page.locator('#sticker-files input').nth(1).input_value(), '100')
+                self.assertEqual(page.locator('#sticker-files input[type=number]').nth(0).input_value(), '2')
+                self.assertEqual(page.locator('#sticker-files input[type=number]').nth(1).input_value(), '100')
                 self.assertEqual(page.evaluate('current.result.fillSummary'), result['fillSummary'])
                 page.click('#export')
                 expect(page.locator('#sticker-fill')).to_be_hidden()
@@ -276,13 +323,13 @@ class WebMvpTests(unittest.TestCase):
                 raw = mixed_fixture(generic=False, registration=False)
                 page.set_input_files('#file', {'name':'Main.pdf','mimeType':'application/pdf','buffer':raw})
                 page.wait_for_function('() => !importing && kits.length === 1')
-                page.locator('#sticker-fill summary').click()
+                page.locator('#sticker-fill > summary').click()
                 page.set_input_files('#sticker-upload', {'name':'Wrong.svg','mimeType':'image/svg+xml','buffer':b'<svg/>'})
                 expect(page.locator('#status')).to_contain_text('Use PDF or AI stickers')
                 self.assertEqual(page.evaluate('kits.length'), 1)
                 page.set_input_files('#sticker-upload', {'name':'Stickers.pdf','mimeType':'application/pdf','buffer':raw})
                 page.wait_for_function('() => !importing && stickers.length === 2')
-                qty = page.locator('#sticker-files input').first
+                qty = page.locator('#sticker-files input[type=number]').first
                 for value in ('0','1.5','5001'):
                     qty.fill(value)
                     expect(page.locator('#start-nesting')).to_be_disabled()

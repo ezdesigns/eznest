@@ -80,6 +80,11 @@ class ShopAuthTests(unittest.TestCase):
             bare = self.handler('/api/solve', body=b'{}')
             bare.handle_post()
             self.assertEqual(bare.sent[0][0], 403)
+            for path in ('/api/sticker-mixes', '/api/sticker-mixes/artwork', '/api/sticker-mixes/save', '/api/sticker-mixes/load'):
+                denied = self.handler(path, body=b'{}')
+                if path == '/api/sticker-mixes': denied.do_GET()
+                else: denied.handle_post()
+                self.assertEqual(denied.sent[0][0], 403)
 
     def test_lan_session_requires_a_same_origin_signal(self):
         shop_deploy.clear_name_cache()

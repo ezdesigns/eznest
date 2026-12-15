@@ -949,12 +949,23 @@ body[data-step="sent"] #inventory-open { display: block; }
 .sticker-fill > summary { cursor: pointer; font-weight: 600; }
 .sticker-fill > summary span { margin-left: 6px; font-weight: 400; }
 .sticker-files { list-style: none; padding: 0; margin: 12px 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; }
-.sticker-files li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 12px 0; border-bottom: 1px solid #e4e7eb; }
+.sticker-files li { display: grid; grid-template-columns: 20px 44px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 12px 0; border-bottom: 1px solid #e4e7eb; }
 .sticker-files img { width: 44px; height: 44px; flex-shrink: 0; object-fit: contain; }
 .sticker-files .sticker-name { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
-.sticker-files .sticker-quantity { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
+.sticker-files .sticker-quantity { grid-column: 3 / 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
 .sticker-files input[type=number] { width: 88px; min-width: 0; padding: 7px; }
 .sticker-files .sticker-remove { padding: 4px; min-width: 44px; min-height: 44px; font-size: 20px; }
+.sticker-files input[type=checkbox] { width: 18px; height: 18px; margin-top: 12px; }
+.sticker-mix-picker { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.sticker-mix-picker label { grid-column: 1 / -1; font-size: 13px; }
+.sticker-mix-picker select { width: 100%; min-width: 0; }
+.sticker-mix-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; font-size: 13px; }
+.sticker-mix-total input { width: 88px; min-width: 0; }
+.sticker-mix-save { border-top: 1px solid #e4e7eb; padding-top: 8px; }
+.sticker-mix-save > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
+.sticker-mix-save input:not([type=checkbox]) { width: 100%; min-width: 0; }
+#sticker-mix-status:empty { display: none; }
+#clear-stickers { margin-left: 12px; }
 .sticker-add input { display: none; }
 .sticker-add:has(input:disabled) { opacity: .5; pointer-events: none; }
 .fill-result { grid-column: 1 / -1; padding: 16px 24px; margin: 0; border-top: 1px solid #e4e7eb; }
