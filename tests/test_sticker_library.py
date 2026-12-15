@@ -11,9 +11,10 @@ import sticker_library as library
 from cut_mapping import defaults
 from pdf_io import import_to_store, load_documents, export_pdf
 from engine import part_polygon, validate_result
-from nesting import fill_stickers, run, validate_request
+from nesting import fill_stickers, refine_fill, run, validate_request
 from test_pdf_production import pdf_fixture, document_job
 from test_fill import fixture
+import test_fill
 from sticker_compatibility import prepare as compatible_stickers
 
 
@@ -109,6 +110,15 @@ class StickerLibraryTests(unittest.TestCase):
 
 
 class StickerMixNestingTests(unittest.TestCase):
+    def test_refinement_keeps_excluded_sticker_reason(self):
+        job, baseline = test_fill.FillTests().repack_fixture()
+        resolved, result = fill_stickers(job,baseline,budget=.2)
+        omitted = {'id':'omitted','name':'Other sticker','sets':0,'maxSets':5,'pieces':0,'reason':'Different colors'}
+        result['fillSummary'].append(omitted)
+        _, improved = refine_fill(job,resolved,result,budget=2)
+        self.assertEqual(improved['fillSummary'][-1],omitted)
+        self.assertEqual(improved['fillSummary'][0]['sets'],1)
+
     def mixed(self):
         job, baseline = fixture()
         second = copy.deepcopy(job['fillJobs'][0])

@@ -322,7 +322,7 @@ def refine_fill(job, resolved, result, budget):
             continue
         candidate['usedLength'] = limit
         candidate['utilization'] = candidate['area'] / (candidate['width'] * limit)
-        candidate['fillSummary'] = [{**s, 'sets':trial_counts[s['id']],
+        candidate['fillSummary'] = [s if s.get('reason') else {**s, 'sets':trial_counts[s['id']],
                                     'pieces':trial_counts[s['id']] * sticker_count(next(f for f in job['fillJobs'] if f['source']['id']==s['id']))}
                                    for s in result['fillSummary']]
         candidate['fillLimited'] = True  # Bounded search, not a proof of maximal fill.
