@@ -25,9 +25,9 @@ on:
 permissions:
   contents: read
 
-# Never interrupt publication. Stale CI is rejected again before publication.
+# Never interrupt publication. PR validation must not queue behind release approval.
 concurrency:
-  group: eznest-automatic-release
+  group: ${{ github.event_name == 'pull_request' && format('eznest-release-check-pr-{0}', github.event.pull_request.number) || 'eznest-automatic-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -256,3 +256,4 @@ jobs:
             exit 1
           fi
           python tools/auto_release.py resume --tag "$TAG"
+
