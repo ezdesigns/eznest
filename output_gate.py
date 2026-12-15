@@ -254,10 +254,9 @@ def _grant_matches(directory, payload):
     return _same_bytes(expected, _canonical(_signed_body(payload)))
 
 
-def _remember_grant(directory, token):
-    raw = _read_state(directory)
-    if _mac_ok(token, raw):
-        _GRANTED[_directory_key(directory)] = _canonical(_signed_body(raw))
+def _remember_grant(directory, body):
+    """Store the check-in body just written. Do not read it back from disk."""
+    _GRANTED[_directory_key(directory)] = _canonical(_signed_body(body))
 
 
 def _clear_grant(directory):
@@ -293,6 +292,7 @@ def _write_signed(directory, token, *, last_ok, attempt, reason, also=()):
     # A brand-new grant is issued by pairing or a live check-in, not by rewriting a file.
     if _directory_key(directory) in _GRANTED:
         _GRANTED[_directory_key(directory)] = _canonical(body)
+    return body
 
 
 def _known_revoked(directory, token):
@@ -359,8 +359,8 @@ def note_paired(directory, now=None):
     with LOCK:
         if not token or _known_revoked(directory, token) or _record_altered(directory, token):
             return
-        _write_signed(directory, token, last_ok=stamp, attempt=stamp, reason='')
-        _remember_grant(directory, token)
+        written = _write_signed(directory, token, last_ok=stamp, attempt=stamp, reason='')
+        _remember_grant(directory, written)
 
 
 def note_disconnected(directory, now=None):
@@ -581,8 +581,8 @@ def check_in(directory, *, transport=None, now=None, local=True):
             if _known_revoked(directory, token) or _record_altered(directory, token):
                 _mark_revoked(directory, token, stamp)
             else:
-                _write_signed(directory, token, last_ok=stamp, attempt=stamp, reason='')
-                _remember_grant(directory, token)
+                written = _write_signed(directory, token, last_ok=stamp, attempt=stamp, reason='')
+                _remember_grant(directory, written)
     else:
         with LOCK:
             _touch_attempt(directory, token, stamp)

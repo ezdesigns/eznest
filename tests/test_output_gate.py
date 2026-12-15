@@ -529,6 +529,49 @@ class GateTests(unittest.TestCase):
 
         self.assertTrue(output_gate.check_in(server.WORK, transport=allow)['ok'])
 
+    def test_grant_keeps_the_body_just_written(self):
+        output_credential.save(server.WORK, TOKEN)
+        stamped = int(time.time()) - 30
+        forged_ok = stamped + 5
+        real_write = output_gate._write_state
+
+        def replace_after_write(directory, payload):
+            real_write(directory, payload)
+            forged = output_gate._signed_body({
+                'lastOkAt': forged_ok,
+                'lastAttemptAt': forged_ok,
+                'reason': '',
+                'credential': payload.get('credential'),
+                'revoked': payload.get('revoked') or [],
+            })
+            stored = dict(forged)
+            stored['mac'] = output_gate._mac(TOKEN, forged)
+            output_gate._state_path(directory).write_text(json.dumps(stored) + '\n', encoding='utf-8')
+
+        with patch.object(output_gate, '_write_state', side_effect=replace_after_write):
+            output_gate.note_paired(server.WORK, now=stamped)
+        granted = output_gate._GRANTED[output_gate._directory_key(server.WORK)]
+        written = output_gate._canonical(output_gate._signed_body({
+            'lastOkAt': stamped,
+            'lastAttemptAt': stamped,
+            'reason': '',
+            'credential': output_gate.credential_fingerprint(TOKEN),
+            'revoked': [],
+        }))
+        self.assertEqual(granted, written)
+        self.assertNotIn(str(forged_ok).encode(), granted)
+        self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
+
+        def allow(_raw, _token):
+            return 200, b'{"outcome":"ok"}'
+
+        checked = int(time.time())
+        with patch.object(output_gate, '_write_state', side_effect=replace_after_write):
+            self.assertFalse(output_gate.check_in(server.WORK, transport=allow, now=checked)['ok'])
+        granted = output_gate._GRANTED[output_gate._directory_key(server.WORK)]
+        self.assertIn(str(checked).encode(), granted)
+        self.assertNotIn(str(forged_ok).encode(), granted)
+
     def test_unsigned_old_future_or_missing_record_stays_closed(self):
         self._write_legacy(int(time.time()) - output_gate.CHECK_IN_MAX_AGE - 30)
         self.assertFalse(output_gate.public_status(server.WORK, True)['ok'])
