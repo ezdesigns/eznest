@@ -10,7 +10,8 @@ button, summary, label.button, .workspace-mode, [role="button"] { user-select: n
   color: #1c1c1c; font-family: "Red Hat Display", "Segoe UI", sans-serif;
 }
 .workspace-identity { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 20px; min-width: 0; }
-.workspace-header .workspace-identity > strong { font-size: 23px; font-weight: 700; letter-spacing: -.5px; line-height: 36px; }
+.workspace-header .workspace-identity > strong { display: inline-flex; align-items: center; gap: 8px; font-size: 23px; font-weight: 700; letter-spacing: -.5px; line-height: 36px; }
+.workspace-header .brand-mark { height: 1cap; width: auto; aspect-ratio: 1670 / 875; display: block; flex: none; }
 .workspace-header .workspace-modes { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid #d8ddd9; border-radius: 9px; background: #fff; box-shadow: 0 1px 2px rgba(24, 33, 54, .04); }
 .workspace-header .workspace-modes .workspace-mode, .workspace-header .workspace-modes #mode-switch {
   display: inline-flex; align-items: center; justify-content: center; min-width: 52px;

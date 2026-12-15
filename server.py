@@ -842,6 +842,8 @@ class Handler(BaseHTTPRequestHandler):
         static['/fonts/rajdhani-700.woff2'] = ('fonts/rajdhani-700.woff2', 'font/woff2')
         static['/fonts/red-hat-display-400.woff2'] = ('fonts/red-hat-display-400.woff2', 'font/woff2')
         static['/fonts/red-hat-display-700.woff2'] = ('fonts/red-hat-display-700.woff2', 'font/woff2')
+        for name, mime in (('favicon.ico', 'image/x-icon'), ('favicon.svg', 'image/svg+xml'), ('apple-touch-icon.png', 'image/png'), ('icon-192.png', 'image/png'), ('icon-512.png', 'image/png')):
+            static['/' + name] = (name, mime)
         if os.environ.get('EZ_NEST_TEST_UI') == '1':
             static.update({'/tests/svg-tests.html': ('tests/svg-tests.html', 'text/html'), '/tests/svg-tests.js': ('tests/svg-tests.js', 'text/javascript')})
         if path not in static:
