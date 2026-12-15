@@ -97,6 +97,12 @@ class WindowsPreviewPolicyTests(unittest.TestCase):
         self.assertIn("require_signed: ${{ needs.plan.outputs.windows_require_signed != 'false' }}", workflow)
         windows = (release.ROOT / '.github/workflows/windows-installer.yml').read_text(encoding='utf-8')
         self.assertIn("inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')", windows)
+        self.assertIn('EZNEST_SIGNING_PUBLISHER', windows)
+        self.assertIn('does not match the pinned publisher', windows)
+
+    def test_unsigned_installer_bytes_are_refused_without_a_publisher_tool(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+            release.authenticode_publisher(b'synthetic windows package')
 
 
 def artifacts(root):
@@ -162,6 +168,19 @@ class PublicationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         artifacts(self.root)
         self.api = FakeGitHub()
+        self.publisher_subject = 'CN=EZ Designs, O=EZ Designs'
+        self.publisher_thumb = 'ab' * 20
+        self.publisher = patch.dict(os.environ, {
+            'EZNEST_SIGNING_PUBLISHER':
+            f'thumbprint={self.publisher_thumb};subject={self.publisher_subject}',
+        })
+        self.publisher.start()
+        self.authenticode = patch.object(
+            release, 'authenticode_publisher',
+            return_value=(self.publisher_subject, self.publisher_thumb))
+        self.authenticode.start()
+        self.addCleanup(self.publisher.stop)
+        self.addCleanup(self.authenticode.stop)
 
     def tearDown(self): self.temp.cleanup()
 
@@ -252,20 +271,17 @@ class PublicationTests(unittest.TestCase):
         with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
             release.resume(self.api, TAG)
         self.assertEqual(self.api.writes, [])
-        unsigned_pin = json.dumps({
-            'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
-        }).encode()
-        self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': unsigned_pin})
-        with patch('update_manifest.PUBLIC_KEY', self._public), \
-             self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
-            release.resume(self.api, TAG)
-        self.assertEqual(self.api.writes, [])
-        self.api.assets = [asset for asset in self.api.assets if asset['name'] != 'BUILD.json']
         pin = json.dumps({
             'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
             'windowsSigned': True,
         }).encode()
         self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': pin})
+        with patch('update_manifest.PUBLIC_KEY', self._public), \
+             patch.object(release, 'authenticode_publisher',
+                          side_effect=release.ReleaseError('The Windows installer is not signed. The draft was preserved.')), \
+             self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
         with patch('update_manifest.PUBLIC_KEY', self._public):
             state = release.resume(self.api, TAG)
         self.assertTrue(state['should_release'])
@@ -303,38 +319,35 @@ class PublicationTests(unittest.TestCase):
             release.resume(self.api, TAG)
         self.assertEqual(self.api.writes, [])
 
-    def test_resume_refuses_an_unsigned_preview_draft(self):
-        tag = 'v1.0.0-rc.12'
-        self.api.tag = COMMIT
-        self.api.rows = [{'tag_name': tag, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
-        exe = self.root / 'windows' / 'eznest-setup.exe'
-        document = update_manifest.sign_manifest(
-            update_manifest_support.SEED, version='1.0.0-rc.12', asset=exe.name,
-            sha256=release.digest(exe), schema_change=False)
-        manifest = self.root / 'update-manifest.json'
-        manifest.write_text(json.dumps(document), encoding='utf-8')
-        self.api.upload('1.0.0-rc.12', manifest)
-        self.api.assets.append({
-            'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(),
-            'digest': 'sha256:' + release.digest(exe)})
-        for recorded in ({}, {'windowsSigned': False}):
-            pin = {'version': '1.0.0-rc.12', 'commit': COMMIT, 'sha256': release.digest(exe), **recorded}
-            self.api.assets = [asset for asset in self.api.assets if asset['name'] != 'BUILD.json']
-            self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': json.dumps(pin).encode()})
+    def test_preview_publish_without_the_pinned_signature_is_refused(self):
+        pin = self.root / 'windows' / 'BUILD.json'
+        for recorded in (None, False, True):
+            receipt = json.loads(pin.read_text(encoding='utf-8'))
+            receipt.pop('windowsSigned', None)
+            if recorded is not None:
+                receipt['windowsSigned'] = recorded
+            pin.write_text(json.dumps(receipt), encoding='utf-8')
             self.api.writes.clear()
-            with self.subTest(recorded=recorded), patch('update_manifest.PUBLIC_KEY', self._public), \
-                 self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
-                release.resume(self.api, tag)
+            with self.subTest(recorded=recorded), \
+                 patch.object(release, 'authenticode_publisher', side_effect=release.ReleaseError(
+                     'The Windows installer is not signed. The draft was preserved.')), \
+                 self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release.publish(self.api, event(), '1.0.0-rc.12', self.root, upload=self.api.upload)
             self.assertEqual(self.api.writes, [])
 
-    def test_publish_refuses_a_required_windows_build_without_a_recorded_signature(self):
+    def test_an_edited_build_pin_cannot_stand_in_for_the_publisher(self):
         pin = self.root / 'windows' / 'BUILD.json'
         receipt = json.loads(pin.read_text(encoding='utf-8'))
-        receipt['windowsSigned'] = False
+        receipt['windowsSigned'] = True
         pin.write_text(json.dumps(receipt), encoding='utf-8')
-        with self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
+        with patch.object(release, 'authenticode_publisher', return_value=('CN=Other', 'cd' * 20)), \
+             self.assertRaisesRegex(release.ReleaseError, 'pinned publisher'):
             self.publish()
         self.assertEqual(self.api.writes, [])
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertEqual(self.api.writes[0][0], 'POST')
+        self.assertTrue(self.api.rows[0]['draft'])
 
     def test_a_bad_update_manifest_keeps_the_draft(self):
         self.publish()

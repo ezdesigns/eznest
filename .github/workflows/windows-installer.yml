@@ -140,17 +140,28 @@ jobs:
       - name: Require a signed installer for release builds
         if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
+        env:
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
         run: |
           $setup = "installer\Output\eznest-setup.exe"
+          $expected = $env:EZNEST_SIGNING_PUBLISHER
+          if ([string]::IsNullOrWhiteSpace($expected) -or $expected -notmatch '^thumbprint=([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64});subject=(.+)$') {
+            throw "The Windows signing publisher is not configured."
+          }
+          $thumb = $Matches[1]
+          $subject = $Matches[2].Trim()
           $sig = Get-AuthenticodeSignature -FilePath $setup
           Write-Output "Signature status: $($sig.Status)"
           if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
             throw "Release builds require a code-signed eznest-setup.exe (status: $($sig.Status))."
           }
-          python -c "import json; from pathlib import Path; path=Path(r'installer/Output/BUILD.json'); pin=json.loads(path.read_text(encoding='utf-8')); pin['windowsSigned']=True; path.write_text(json.dumps(pin, indent=2)+'\n', encoding='utf-8')"
-          if ((Get-Content "installer\Output\BUILD.json" -Raw | ConvertFrom-Json).windowsSigned -ne $true) {
-            throw "BUILD.json did not record the installer signature."
+          $actualThumb = $sig.SignerCertificate.Thumbprint
+          $actualSubject = $sig.SignerCertificate.Subject
+          $compact = { param($value) return ([string]$value -replace '\s', '') }
+          if ($actualThumb.ToLower() -ne $thumb.ToLower() -or (& $compact $actualSubject) -ne (& $compact $subject)) {
+            throw "The installer signature does not match the pinned publisher."
           }
+          python -c "import json; from pathlib import Path; path=Path(r'installer/Output/BUILD.json'); pin=json.loads(path.read_text(encoding='utf-8')); pin['windowsSigned']=True; path.write_text(json.dumps(pin, indent=2)+'\n', encoding='utf-8')"
           Write-Output "Signed by: $($sig.SignerCertificate.Subject)"
 
       - name: Upload the installer artifact

@@ -136,18 +136,93 @@ def verify_sidecar(path):
     return sidecar
 
 
-def windows_signature_recorded(receipt):
-    """True only when BUILD.json records a valid Windows installer signature."""
-    return isinstance(receipt, dict) and receipt.get('windowsSigned') is True
+PUBLISHER_ENV = 'EZNEST_SIGNING_PUBLISHER'
+_PUBLISHER = re.compile(r'^thumbprint=([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64});subject=(.+)$', re.DOTALL)
 
 
-def require_windows_signature(receipt):
-    """The same check publish uses before a draft becomes public."""
-    if not windows_signature_recorded(receipt):
-        raise ReleaseError('The Windows installer is not recorded as signed. The draft was preserved.')
+def pinned_publisher():
+    """Subject and thumbprint from EZNEST_SIGNING_PUBLISHER. Unset or unusable fails closed."""
+    raw = os.environ.get(PUBLISHER_ENV, '').strip()
+    match = _PUBLISHER.fullmatch(raw)
+    subject = match.group(2).strip() if match else ''
+    if not match or not subject or any(char in subject for char in '\r\n'):
+        raise ReleaseError('The Windows signing publisher is not configured. The draft was preserved.')
+    return subject, match.group(1).lower()
 
 
-def checked_assets(directory, version, commit, *, require_signed=False):
+def _compact(value):
+    return ''.join(str(value).split())
+
+
+def _pe_certificate_size(payload):
+    if len(payload) < 0x40 or payload[:2] != b'MZ':
+        return 0
+    offset = int.from_bytes(payload[0x3C:0x40], 'little')
+    if offset < 0 or offset + 26 > len(payload) or payload[offset:offset + 4] != b'PE\0\0':
+        return 0
+    magic = int.from_bytes(payload[offset + 24:offset + 26], 'little')
+    directories = offset + 24 + (128 if magic == 0x10B else 144 if magic == 0x20B else 0)
+    if magic not in (0x10B, 0x20B) or directories + 4 * 8 + 8 > len(payload):
+        return 0
+    certificate = directories + 4 * 8
+    return int.from_bytes(payload[certificate + 4:certificate + 8], 'little')
+
+
+def authenticode_publisher(payload):
+    """Read the signer from eznest-setup.exe itself. Tests may replace this."""
+    if not isinstance(payload, (bytes, bytearray)) or len(payload) > 300_000_000:
+        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+    payload = bytes(payload)
+    if _pe_certificate_size(payload) <= 0:
+        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / 'eznest-setup.exe'
+            exe.write_bytes(payload)
+            verified = subprocess.run(
+                ['osslsigncode', 'verify', '-in', str(exe)], capture_output=True)
+            extracted = Path(folder) / 'signature.p7'
+            pulled = subprocess.run(
+                ['osslsigncode', 'extract-signature', '-in', str(exe), '-out', str(extracted)],
+                capture_output=True)
+            if verified.returncode != 0 or pulled.returncode != 0 or not extracted.is_file():
+                raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+            certs = subprocess.run(
+                ['openssl', 'pkcs7', '-inform', 'DER', '-in', str(extracted),
+                 '-print_certs', '-outform', 'PEM'], capture_output=True)
+            if certs.returncode != 0 or b'BEGIN CERTIFICATE' not in certs.stdout:
+                raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+            pem = certs.stdout.split(b'-----END CERTIFICATE-----', 1)[0] + b'-----END CERTIFICATE-----\n'
+            subject = subprocess.run(
+                ['openssl', 'x509', '-noout', '-subject', '-nameopt', 'RFC2253'],
+                input=pem, capture_output=True)
+            thumb = subprocess.run(
+                ['openssl', 'x509', '-noout', '-fingerprint', '-sha1'],
+                input=pem, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ReleaseError('The Windows installer is not signed. The draft was preserved.') from error
+    if subject.returncode != 0 or thumb.returncode != 0:
+        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+    subject_text = subject.stdout.decode('utf-8', 'replace').strip()
+    if subject_text.lower().startswith('subject='):
+        subject_text = subject_text.split('=', 1)[1].strip()
+    found = re.search(r'([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){19})', thumb.stdout.decode('utf-8', 'replace'))
+    if not subject_text or not found:
+        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+    return subject_text, found.group(1).replace(':', '').lower()
+
+
+def require_pinned_authenticode(payload):
+    """Publish and resume both use this. BUILD.json is not the signature check."""
+    expected_subject, expected_thumb = pinned_publisher()
+    subject, thumb = authenticode_publisher(payload)
+    if _compact(subject) != _compact(expected_subject) or thumb != expected_thumb:
+        raise ReleaseError(
+            'The Windows installer signature does not match the pinned publisher. The draft was preserved.')
+
+
+def checked_assets(directory, version, commit):
     directory = Path(directory)
     win, mac = directory / 'windows', directory / 'macos'
     if any(folder.is_symlink() or not folder.is_dir() for folder in (directory, win, mac)):
@@ -161,8 +236,6 @@ def checked_assets(directory, version, commit, *, require_signed=False):
         if (receipt.get('version') != version or receipt.get('commit') != commit
                 or receipt.get('sha256') != digest(binary)):
             raise ReleaseError(f'Version, commit or checksum mismatch: {pin.name}.')
-        if require_signed and pin.name == 'BUILD.json':
-            require_windows_signature(receipt)
         if binary == pkg and (receipt.get('architecture') != 'arm64'
                 or not all(receipt.get(key) is True for key in
                            ('applicationNotarized', 'packageNotarized', 'packageSigned',
@@ -200,8 +273,9 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
         return state
     if state.get('windows_require_signed') is not True:
         raise ReleaseError('A Windows release must be signed.')
-    files = checked_assets(
-        directory, version, state['sha'], require_signed=True)
+    installer = Path(directory) / 'windows' / 'eznest-setup.exe'
+    require_pinned_authenticode(installer.read_bytes())
+    files = checked_assets(directory, version, state['sha'])
     tag = state['tag']
     release = next((r for r in github.releases() if r['tag_name'] == tag), None)
     if release is None:
@@ -308,9 +382,6 @@ def _checked_build_pin(github, pin, *, version, commit, installer_sha256):
     if (not isinstance(receipt, dict) or receipt.get('version') != version
             or receipt.get('commit') != commit or receipt.get('sha256') != installer_sha256):
         raise ReleaseError('Version, commit or checksum mismatch: BUILD.json.')
-    # Preview exemptions apply only while a draft is built. Publishing one,
-    # including a draft built earlier, still requires a recorded signature.
-    require_windows_signature(receipt)
 
 
 def resume(github, tag):
@@ -341,6 +412,7 @@ def resume(github, tag):
             'The draft needs eznest-setup.exe, BUILD.json, and update-manifest.json. It was preserved.')
     installer_sha256 = _sha256_digest(exe)
     _checked_build_pin(github, pin, version=version, commit=commit, installer_sha256=installer_sha256)
+    require_pinned_authenticode(github.asset_bytes(exe))
     _verified_manifest(github, signed, version=version, installer_sha256=installer_sha256)
     github.request('PATCH', f'repos/{REPO}/releases/{release_id}', {
         'draft': False, 'prerelease': '-' in version,

@@ -43,7 +43,7 @@ Do the key and the signing on a computer that does not run the shop. Do not put 
    python tools/sign_update_manifest.py verify --public C:\secure\eznest-update.pub --file C:\secure\eznest-setup.exe --manifest C:\secure\update-manifest.json
    ```
 
-6. Run **Automatic dual-platform release** again with **Run workflow**, and enter the existing tag. That dispatch publishes the draft only when `update-manifest.json` is already attached, the pinned key accepts it, and `BUILD.json` records that the Windows installer is signed. It does not create a tag. A draft built while Windows signing was not required still has to have that recorded signature. If the file is missing or a check fails, the release stays a draft.
+6. Set `EZNEST_SIGNING_PUBLISHER` to `thumbprint=<certificate thumbprint>;subject=<certificate subject>` before publish. If it is unset, publish does not proceed. Run **Automatic dual-platform release** again with **Run workflow**, and enter the existing tag. That dispatch publishes the draft only when `update-manifest.json` is already attached, the pinned update key accepts it, and `eznest-setup.exe` itself carries that publisher's signature. It does not create a tag. If a check fails, the release stays a draft.
 
 7. `v*` tags are covered by ruleset `29198431`, and only an admin can bypass it. This repository's workflow token will usually be refused if it tries to create the tag. Nothing in this change edits that ruleset. Either:
 

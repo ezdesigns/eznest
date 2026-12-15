@@ -194,9 +194,12 @@ jobs:
         with:
           name: eznest-macos-arm64
           path: release-assets/macos
+      - name: Install the Windows signature checker
+        run: sudo apt-get update && sudo apt-get install -y osslsigncode
       - name: Verify both platform receipts and publish without overwriting
         env:
           GH_TOKEN: ${{ github.token }}
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
         run: python tools/auto_release.py publish --assets release-assets
       # The job leaves a draft until the owner attaches a signed
       # update-manifest.json. Published releases are immutable, so the file
@@ -237,9 +240,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Install the Windows signature checker
+        run: sudo apt-get update && sudo apt-get install -y osslsigncode
       - name: Publish the existing draft when its signed manifest verifies
         env:
           GH_TOKEN: ${{ github.token }}
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
           TAG: ${{ inputs.tag }}
         run: |
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
