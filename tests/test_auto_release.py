@@ -1,10 +1,17 @@
-"""Release policy and draft publication boundaries. No network or native OS changes."""
+"""Release policy and draft publication boundaries."""
 import copy
 import hashlib
+import http.server
 import json
 import os
 from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -99,6 +106,8 @@ class WindowsPreviewPolicyTests(unittest.TestCase):
         self.assertIn("inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')", windows)
         self.assertIn('EZNEST_SIGNING_PUBLISHER', windows)
         self.assertIn('does not match the pinned publisher', windows)
+        self.assertIn('HashAlgorithmName', windows)
+        self.assertIn('sha256', windows)
 
     def test_unsigned_installer_bytes_are_refused_without_a_publisher_tool(self):
         with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
@@ -528,3 +537,294 @@ class OfflineAcceptanceTests(unittest.TestCase):
         self.assertIn('workflow_call:',windows)
         self.assertNotIn('  publish:',windows)
         self.assertNotIn('--clobber',windows)
+
+
+def _sign_tools():
+    return shutil.which('osslsigncode') and shutil.which('openssl')
+
+
+def _u16(value):
+    return struct.pack('<H', value)
+
+
+def _u32(value):
+    return struct.pack('<I', value)
+
+
+def _tiny_pe(magic):
+    """A one-section PE large enough for osslsigncode to attach a signature."""
+    dos = bytearray(0x80)
+    dos[0:2] = b'MZ'
+    struct.pack_into('<I', dos, 0x3C, 0x80)
+    if magic == 0x10B:
+        coff = _u16(0x14C) + _u16(1) + _u32(0) + _u32(0) + _u32(0) + _u16(224) + _u16(0x0102)
+        optional = bytearray(224)
+        struct.pack_into('<H', optional, 0, 0x10B)
+        struct.pack_into('<I', optional, 28, 0x400000)
+        struct.pack_into('<I', optional, 72, 0x100000)
+        struct.pack_into('<I', optional, 76, 0x1000)
+        struct.pack_into('<I', optional, 80, 0x100000)
+        struct.pack_into('<I', optional, 84, 0x1000)
+        struct.pack_into('<I', optional, 92, 16)
+    else:
+        coff = _u16(0x8664) + _u16(1) + _u32(0) + _u32(0) + _u32(0) + _u16(240) + _u16(0x0022)
+        optional = bytearray(240)
+        struct.pack_into('<H', optional, 0, 0x20B)
+        struct.pack_into('<Q', optional, 24, 0x140000000)
+        struct.pack_into('<Q', optional, 72, 0x100000)
+        struct.pack_into('<Q', optional, 80, 0x1000)
+        struct.pack_into('<Q', optional, 88, 0x100000)
+        struct.pack_into('<Q', optional, 96, 0x1000)
+        struct.pack_into('<I', optional, 108, 16)
+    optional[2] = 14
+    struct.pack_into('<I', optional, 16, 0x1000)
+    struct.pack_into('<I', optional, 20, 0x1000)
+    struct.pack_into('<I', optional, 32, 0x1000)
+    struct.pack_into('<I', optional, 36, 0x200)
+    struct.pack_into('<H', optional, 40, 6)
+    struct.pack_into('<H', optional, 48, 6)
+    struct.pack_into('<I', optional, 56, 0x2000)
+    struct.pack_into('<I', optional, 60, 0x200)
+    struct.pack_into('<H', optional, 68, 3)
+    section = bytearray(40)
+    section[0:5] = b'.text'
+    struct.pack_into('<I', section, 8, 1)
+    struct.pack_into('<I', section, 12, 0x1000)
+    struct.pack_into('<I', section, 16, 0x200)
+    struct.pack_into('<I', section, 20, 0x200)
+    struct.pack_into('<I', section, 36, 0x60000020)
+    blob = bytes(dos) + b'PE\0\0' + coff + bytes(optional) + bytes(section)
+    blob += bytes(0x200 - len(blob)) + b'\xC3' + bytes(0x1FF)
+    return blob
+
+
+def _openssl_subject(cert):
+    text = subprocess.check_output(
+        ['openssl', 'x509', '-in', str(cert), '-noout', '-subject', '-nameopt', 'RFC2253'],
+        text=True).strip()
+    return text.split('=', 1)[1].strip()
+
+
+def _openssl_fingerprint(cert, algorithm):
+    text = subprocess.check_output(
+        ['openssl', 'x509', '-in', str(cert), '-noout', '-fingerprint', f'-{algorithm}'],
+        text=True)
+    return text.split('=', 1)[1].replace(':', '').strip().lower()
+
+
+def _pin(cert, algorithm, prefix=False):
+    thumb = _openssl_fingerprint(cert, algorithm)
+    label = f'{algorithm}:{thumb}' if prefix else thumb
+    return f'thumbprint={label};subject={_openssl_subject(cert)}'
+
+
+def _make_cert(directory, name, common_name, crl_url=None):
+    key = directory / f'{name}.key'
+    cert = directory / f'{name}.crt'
+    config = directory / f'{name}.cnf'
+    crl = f'crlDistributionPoints=URI:{crl_url}\n' if crl_url else ''
+    config.write_text(
+        '[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n'
+        '[dn]\n'
+        f'CN={common_name}\nO={common_name}\n'
+        '[v3]\nbasicConstraints=CA:TRUE\n'
+        f'{crl}',
+        encoding='utf-8')
+    subprocess.check_call(
+        ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-keyout', str(key),
+         '-out', str(cert), '-days', '2', '-nodes', '-config', str(config)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return cert, key
+
+
+def _sign_pe(source, dest, cert, key, extra=None):
+    command = ['osslsigncode', 'sign', '-certs', str(cert), '-key', str(key)]
+    if extra is not None:
+        command += ['-ac', str(extra)]
+    command += ['-h', 'sha256', '-in', str(source), '-out', str(dest)]
+    subprocess.check_call(command, stdout=subprocess.DEVNULL)
+
+
+def _crl_der(directory, cert, key):
+    (directory / 'index.txt').write_text('', encoding='utf-8')
+    (directory / 'crlnumber').write_text('01\n', encoding='utf-8')
+    config = directory / 'ca.cnf'
+    config.write_text(
+        '[ca]\ndefault_ca=CA\n[CA]\n'
+        f'dir={directory}\n'
+        'database=$dir/index.txt\ncrlnumber=$dir/crlnumber\n'
+        f'certificate={cert}\nprivate_key={key}\n'
+        'default_md=sha256\ndefault_crl_days=2\n',
+        encoding='utf-8')
+    pem = directory / 'crl.pem'
+    subprocess.check_call(
+        ['openssl', 'ca', '-batch', '-config', str(config), '-gencrl', '-out', str(pem)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    der = directory / 'crl.der'
+    subprocess.check_call(
+        ['openssl', 'crl', '-in', str(pem), '-inform', 'PEM', '-outform', 'DER', '-out', str(der)],
+        stdout=subprocess.DEVNULL)
+    return der.read_bytes()
+
+
+class _FlakyCRL(http.server.BaseHTTPRequestHandler):
+    remaining = 0
+    body = b''
+
+    def do_GET(self):
+        if type(self).remaining:
+            type(self).remaining -= 1
+            self.connection.close()
+            return
+        data = type(self).body
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/pkix-crl')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, _fmt, *_args):
+        return
+
+
+class PublisherPinFormatTests(unittest.TestCase):
+    def test_sha1_and_sha256_thumbprints_are_accepted(self):
+        cases = (
+            ('ab' * 20, 'sha1', False),
+            ('cd' * 32, 'sha256', False),
+            ('ab' * 20, 'sha1', True),
+            ('cd' * 32, 'sha256', True),
+            ('CD' * 32, 'SHA256', True),
+        )
+        for thumb, prefix, labeled in cases:
+            with self.subTest(prefix=prefix, labeled=labeled):
+                token = f'{prefix}:{thumb}' if labeled else thumb
+                with patch.dict(os.environ, {
+                    'EZNEST_SIGNING_PUBLISHER': f'thumbprint={token};subject=CN=EZ Designs',
+                }):
+                    subject, found = release.pinned_publisher()
+                self.assertEqual(subject, 'CN=EZ Designs')
+                self.assertEqual(found, thumb.lower())
+
+    def test_other_thumbprint_forms_are_rejected(self):
+        rejected = (
+            '',
+            'thumbprint=abcd;subject=CN=X',
+            'thumbprint=' + ('ab' * 16) + ';subject=CN=X',
+            'thumbprint=' + ('ab' * 24) + ';subject=CN=X',
+            'thumbprint=sha384:' + ('ab' * 24) + ';subject=CN=X',
+            'thumbprint=sha1:' + ('ab' * 32) + ';subject=CN=X',
+            'thumbprint=sha256:' + ('ab' * 20) + ';subject=CN=X',
+            'thumbprint=' + ('ab' * 20) + ';subject=',
+            'thumbprint=' + ('ab' * 20) + ';subject=CN=X\nY',
+            'thumbprint=' + ':'.join(['AA'] * 20) + ';subject=CN=X',
+            'subject=CN=X;thumbprint=' + ('ab' * 20),
+        )
+        for value in rejected:
+            with self.subTest(value=value):
+                with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': value}):
+                    with self.assertRaisesRegex(release.ReleaseError, 'not configured'):
+                        release.pinned_publisher()
+
+
+class AuthenticodeCheckerTests(unittest.TestCase):
+    def setUp(self):
+        if not _sign_tools():
+            if os.environ.get('GITHUB_ACTIONS') == 'true' and os.name != 'nt':
+                self.fail('osslsigncode and openssl are required to check a signed installer')
+            self.skipTest('osslsigncode and openssl are required to check a signed installer')
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.unsigned = self.root / 'unsigned.exe'
+        self.unsigned.write_bytes(_tiny_pe(0x10B))
+        self.signer, self.signer_key = _make_cert(self.root, 'signer', 'EZ Nest Test')
+        self.other, self.other_key = _make_cert(self.root, 'other', 'Other Signer')
+        self.signed = self.root / 'signed.exe'
+        _sign_pe(self.unsigned, self.signed, self.signer, self.signer_key)
+        unsigned64 = self.root / 'unsigned64.exe'
+        unsigned64.write_bytes(_tiny_pe(0x20B))
+        self.signed64 = self.root / 'signed64.exe'
+        _sign_pe(unsigned64, self.signed64, self.signer, self.signer_key)
+        self.wrong = self.root / 'wrong.exe'
+        _sign_pe(self.unsigned, self.wrong, self.other, self.other_key)
+        self.extra = self.root / 'extra.exe'
+        _sign_pe(self.unsigned, self.extra, self.signer, self.signer_key, extra=self.other)
+
+    def tearDown(self):
+        if hasattr(self, 'temp'):
+            self.temp.cleanup()
+
+    def _require(self, payload, pin):
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': pin}):
+            release.require_pinned_authenticode(payload)
+
+    def test_signed_installer_matches_sha1_and_sha256_pins(self):
+        signed = self.signed.read_bytes()
+        self.assertGreater(release._pe_certificate_size(signed), 0)
+        self.assertEqual(release._pe_certificate_size(self.unsigned.read_bytes()), 0)
+        self.assertGreater(release._pe_certificate_size(self.signed64.read_bytes()), 0)
+        for algorithm, prefix in (('sha1', False), ('sha256', False), ('sha256', True)):
+            with self.subTest(algorithm=algorithm, prefix=prefix):
+                self._require(signed, _pin(self.signer, algorithm, prefix))
+                self._require(self.signed64.read_bytes(), _pin(self.signer, algorithm, prefix))
+
+    def test_unsigned_pe_is_refused(self):
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': _pin(self.signer, 'sha256')}):
+            with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release.authenticode_publisher(self.unsigned.read_bytes())
+
+    def test_wrong_signer_is_refused(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(self.wrong.read_bytes(), _pin(self.signer, 'sha256'))
+
+    def test_pinned_cert_in_the_bag_is_refused_when_another_key_signed(self):
+        payload = self.extra.read_bytes()
+        subject, thumb = None, None
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': _pin(self.signer, 'sha1')}):
+            subject, thumb = release.authenticode_publisher(payload)
+        self.assertEqual(thumb, _openssl_fingerprint(self.signer, 'sha1'))
+        self.assertNotEqual(subject, _openssl_subject(self.other))
+        self._require(payload, _pin(self.signer, 'sha256', prefix=True))
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(payload, _pin(self.other, 'sha1'))
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(payload, _pin(self.other, 'sha256'))
+
+    def test_revocation_download_failure_is_not_reported_as_unsigned(self):
+        sock = socket.socket()
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        folder = self.root / 'revoked-net'
+        folder.mkdir()
+        cert, key = _make_cert(folder, 'rev', 'Revocation Net', f'http://127.0.0.1:{port}/crl')
+        unsigned = folder / 'unsigned.exe'
+        unsigned.write_bytes(_tiny_pe(0x10B))
+        signed = folder / 'signed.exe'
+        _sign_pe(unsigned, signed, cert, key)
+        started = time.perf_counter()
+        with self.assertRaisesRegex(release.ReleaseError, 'revocation-check network failure') as caught:
+            self._require(signed.read_bytes(), _pin(cert, 'sha256'))
+        self.assertNotIn('not signed', str(caught.exception))
+        self.assertGreaterEqual(time.perf_counter() - started, 1.5)
+
+    def test_revocation_download_succeeds_after_a_transient_failure(self):
+        _FlakyCRL.remaining = 2
+        _FlakyCRL.body = b''
+        server = http.server.HTTPServer(('127.0.0.1', 0), _FlakyCRL)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        folder = self.root / 'revoked-retry'
+        folder.mkdir()
+        cert, key = _make_cert(folder, 'retry', 'Revocation Retry', f'http://127.0.0.1:{port}/crl')
+        _FlakyCRL.body = _crl_der(folder, cert, key)
+        unsigned = folder / 'unsigned.exe'
+        unsigned.write_bytes(_tiny_pe(0x10B))
+        signed = folder / 'signed.exe'
+        _sign_pe(unsigned, signed, cert, key)
+        self._require(signed.read_bytes(), _pin(cert, 'sha1'))
+        self.assertEqual(_FlakyCRL.remaining, 0)

@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import time
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,21 +139,154 @@ def verify_sidecar(path):
 
 
 PUBLISHER_ENV = 'EZNEST_SIGNING_PUBLISHER'
-_PUBLISHER = re.compile(r'^thumbprint=([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64});subject=(.+)$', re.DOTALL)
+_PUBLISHER = re.compile(
+    r'^thumbprint=(?:(sha1|sha256):)?([0-9A-Fa-f]+);subject=(.+)$', re.DOTALL | re.IGNORECASE)
+_REVOCATION_BACKOFF = (0.25, 0.5, 1.0)
+_REVOCATION_NETWORK = (
+    'curl failure', "couldn't connect", 'could not connect', 'faild to get crl',
+    'failed to get crl', 'failed to get ocsp', 'could not resolve', 'timed out',
+    'timeout was reached', 'connection refused', 'recv failure', 'connection reset',
+    'empty reply from server',
+)
+_NOT_SIGNED = 'The Windows installer is not signed. The draft was preserved.'
+_SUBJECT_KEY_ID = bytes((0x55, 0x1D, 0x0E))
+
+
+def _parse_publisher(raw):
+    """SHA-1 (40 hex) or SHA-256 (64 hex) thumbprint, with an optional digest prefix."""
+    match = _PUBLISHER.fullmatch(str(raw or '').strip())
+    if not match:
+        return None
+    prefix, thumb, subject = match.group(1), match.group(2), match.group(3).strip()
+    prefix = prefix.lower() if prefix else ''
+    if not subject or any(char in subject for char in '\r\n'):
+        return None
+    if prefix == 'sha1' and len(thumb) == 40:
+        algorithm = 'sha1'
+    elif prefix == 'sha256' and len(thumb) == 64:
+        algorithm = 'sha256'
+    elif not prefix and len(thumb) == 40:
+        algorithm = 'sha1'
+    elif not prefix and len(thumb) == 64:
+        algorithm = 'sha256'
+    else:
+        return None
+    return subject, thumb.lower(), algorithm
 
 
 def pinned_publisher():
     """Subject and thumbprint from EZNEST_SIGNING_PUBLISHER. Unset or unusable fails closed."""
-    raw = os.environ.get(PUBLISHER_ENV, '').strip()
-    match = _PUBLISHER.fullmatch(raw)
-    subject = match.group(2).strip() if match else ''
-    if not match or not subject or any(char in subject for char in '\r\n'):
+    parsed = _parse_publisher(os.environ.get(PUBLISHER_ENV, ''))
+    if not parsed:
         raise ReleaseError('The Windows signing publisher is not configured. The draft was preserved.')
-    return subject, match.group(1).lower()
+    subject, thumb, _algorithm = parsed
+    return subject, thumb
+
+
+def _configured_thumbprint_algorithm():
+    parsed = _parse_publisher(os.environ.get(PUBLISHER_ENV, ''))
+    return parsed[2] if parsed else 'sha1'
 
 
 def _compact(value):
     return ''.join(str(value).split())
+
+
+def _der_read(data, index):
+    if index >= len(data):
+        raise ValueError('truncated certificate')
+    tag = data[index]
+    index += 1
+    if index >= len(data):
+        raise ValueError('truncated certificate')
+    first = data[index]
+    index += 1
+    if first & 0x80:
+        count = first & 0x7F
+        if count == 0 or count > 4 or index + count > len(data):
+            raise ValueError('truncated certificate')
+        length = int.from_bytes(data[index:index + count], 'big')
+        index += count
+    else:
+        length = first
+    end = index + length
+    if end > len(data):
+        raise ValueError('truncated certificate')
+    return tag, index, end
+
+
+def _der_items(data):
+    items = []
+    index = 0
+    while index < len(data):
+        tag, start, end = _der_read(data, index)
+        items.append((tag, data[start:end], data[index:end]))
+        index = end
+    return items
+
+
+def _subject_key_id(tbs_fields):
+    for tag, content, _full in tbs_fields:
+        if tag != 0xA3:
+            continue
+        _ext_tag, start, end = _der_read(content, 0)
+        for _item_tag, ext_content, _ext_full in _der_items(content[start:end]):
+            parts = _der_items(ext_content)
+            if not parts or parts[0][1] != _SUBJECT_KEY_ID:
+                continue
+            value = parts[-1][1]
+            _value_tag, key_start, key_end = _der_read(value, 0)
+            return value[key_start:key_end]
+    return None
+
+
+def _certificate_identity(cert_content):
+    body = _der_items(cert_content)
+    tbs = _der_items(body[0][1])
+    index = 1 if tbs and tbs[0][0] == 0xA0 else 0
+    serial = int.from_bytes(tbs[index][1], 'big')
+    issuer = tbs[index + 2][2]
+    return serial, issuer, _subject_key_id(tbs)
+
+
+def _signing_certificate(pkcs7):
+    """Certificate named by SignerInfo (issuer and serial, or subject key id)."""
+    try:
+        _tag, start, end = _der_read(pkcs7, 0)
+        outer = _der_items(pkcs7[start:end])
+        if len(outer) < 2 or outer[1][0] != 0xA0:
+            return None
+        wrapped = outer[1][1]
+        _tag, start, end = _der_read(wrapped, 0)
+        certificates = []
+        sets = []
+        for tag, content, _full in _der_items(wrapped[start:end]):
+            if tag == 0xA0:
+                certificates = _der_items(content)
+            elif tag == 0x31:
+                sets.append(content)
+        if not certificates or not sets:
+            return None
+        signer_fields = _der_items(_der_items(sets[-1])[0][1])
+        sid_tag, sid_content, _sid = signer_fields[1]
+        want_serial = want_issuer = want_skid = None
+        if sid_tag == 0x30:
+            parts = _der_items(sid_content)
+            want_issuer = parts[0][2]
+            want_serial = int.from_bytes(parts[1][1], 'big')
+        elif sid_tag == 0x80:
+            want_skid = sid_content
+        else:
+            return None
+        for cert in certificates:
+            serial, issuer, skid = _certificate_identity(cert[1])
+            if want_skid is not None and skid == want_skid:
+                return cert[2]
+            if want_serial is not None and serial == want_serial and issuer == want_issuer:
+                return cert[2]
+    except (ValueError, IndexError, TypeError):
+        return None
+    return None
 
 
 def _pe_certificate_size(payload):
@@ -161,55 +296,111 @@ def _pe_certificate_size(payload):
     if offset < 0 or offset + 26 > len(payload) or payload[offset:offset + 4] != b'PE\0\0':
         return 0
     magic = int.from_bytes(payload[offset + 24:offset + 26], 'little')
-    directories = offset + 24 + (128 if magic == 0x10B else 144 if magic == 0x20B else 0)
-    if magic not in (0x10B, 0x20B) or directories + 4 * 8 + 8 > len(payload):
+    # Optional-header data directories start at byte 96 (PE32) or 112 (PE32+).
+    # Index 4 is the certificate table: an 8-byte file offset and size.
+    if magic == 0x10B:
+        entry = offset + 24 + 96 + 4 * 8
+    elif magic == 0x20B:
+        entry = offset + 24 + 112 + 4 * 8
+    else:
         return 0
-    certificate = directories + 4 * 8
-    return int.from_bytes(payload[certificate + 4:certificate + 8], 'little')
+    if entry + 8 > len(payload):
+        return 0
+    start = int.from_bytes(payload[entry:entry + 4], 'little')
+    size = int.from_bytes(payload[entry + 4:entry + 8], 'little')
+    if size < 8 or start <= 0 or start > len(payload) or start + size > len(payload):
+        return 0
+    return size
+
+
+def _osslsigncode_verify(exe, cafile):
+    command = ['osslsigncode', 'verify', '-in', str(exe)]
+    if cafile is not None:
+        command[2:2] = ['-CAfile', str(cafile)]
+    verified = subprocess.run(command, capture_output=True)
+    text = b'\n'.join((verified.stdout or b'', verified.stderr or b'')).decode('utf-8', 'replace')
+    if verified.returncode == 0 and 'Signature verification: ok' in text:
+        return 'ok', text
+    if any(marker in text.lower() for marker in _REVOCATION_NETWORK):
+        return 'network', text
+    return 'bad', text
+
+
+def _verify_pinned_signature(exe, signer_pem):
+    """Retry a CRL or OCSP download failure, then fail closed with a distinct error."""
+    mode = signer_pem
+    last = 'bad'
+    text = ''
+    for attempt in range(len(_REVOCATION_BACKOFF) + 1):
+        last, text = _osslsigncode_verify(exe, mode)
+        if last == 'ok':
+            return
+        if last == 'bad' and mode is not None:
+            mode = None
+            last, text = _osslsigncode_verify(exe, None)
+            if last == 'ok':
+                return
+        if last != 'network' or attempt == len(_REVOCATION_BACKOFF):
+            break
+        time.sleep(_REVOCATION_BACKOFF[attempt])
+    if last == 'network':
+        raise ReleaseError(
+            'The Windows installer revocation check failed because of a '
+            'revocation-check network failure. The draft was preserved.')
+    if 'revoked' in text.lower():
+        raise ReleaseError('The Windows installer publisher certificate is revoked. The draft was preserved.')
+    raise ReleaseError(_NOT_SIGNED)
 
 
 def authenticode_publisher(payload):
-    """Read the signer from eznest-setup.exe itself. Tests may replace this."""
+    """Read the signing certificate from eznest-setup.exe itself. Tests may replace this."""
     if not isinstance(payload, (bytes, bytearray)) or len(payload) > 300_000_000:
-        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+        raise ReleaseError(_NOT_SIGNED)
     payload = bytes(payload)
     if _pe_certificate_size(payload) <= 0:
-        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
-    import tempfile
+        raise ReleaseError(_NOT_SIGNED)
     try:
         with tempfile.TemporaryDirectory() as folder:
-            exe = Path(folder) / 'eznest-setup.exe'
+            folder = Path(folder)
+            exe = folder / 'eznest-setup.exe'
             exe.write_bytes(payload)
-            verified = subprocess.run(
-                ['osslsigncode', 'verify', '-in', str(exe)], capture_output=True)
-            extracted = Path(folder) / 'signature.p7'
+            extracted = folder / 'signature.p7'
             pulled = subprocess.run(
                 ['osslsigncode', 'extract-signature', '-in', str(exe), '-out', str(extracted)],
                 capture_output=True)
-            if verified.returncode != 0 or pulled.returncode != 0 or not extracted.is_file():
-                raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
-            certs = subprocess.run(
-                ['openssl', 'pkcs7', '-inform', 'DER', '-in', str(extracted),
-                 '-print_certs', '-outform', 'PEM'], capture_output=True)
-            if certs.returncode != 0 or b'BEGIN CERTIFICATE' not in certs.stdout:
-                raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
-            pem = certs.stdout.split(b'-----END CERTIFICATE-----', 1)[0] + b'-----END CERTIFICATE-----\n'
+            if pulled.returncode != 0 or not extracted.is_file():
+                raise ReleaseError(_NOT_SIGNED)
+            signer = _signing_certificate(extracted.read_bytes())
+            if not signer:
+                raise ReleaseError(_NOT_SIGNED)
+            algorithm = _configured_thumbprint_algorithm()
+            pem = subprocess.run(
+                ['openssl', 'x509', '-inform', 'DER', '-outform', 'PEM'],
+                input=signer, capture_output=True)
             subject = subprocess.run(
-                ['openssl', 'x509', '-noout', '-subject', '-nameopt', 'RFC2253'],
-                input=pem, capture_output=True)
+                ['openssl', 'x509', '-inform', 'DER', '-noout', '-subject', '-nameopt', 'RFC2253'],
+                input=signer, capture_output=True)
             thumb = subprocess.run(
-                ['openssl', 'x509', '-noout', '-fingerprint', '-sha1'],
-                input=pem, capture_output=True)
+                ['openssl', 'x509', '-inform', 'DER', '-noout', '-fingerprint', f'-{algorithm}'],
+                input=signer, capture_output=True)
+            if pem.returncode != 0 or subject.returncode != 0 or thumb.returncode != 0:
+                raise ReleaseError(_NOT_SIGNED)
+            ca = folder / 'signer.pem'
+            ca.write_bytes(pem.stdout)
+            _verify_pinned_signature(exe, ca)
+    except ReleaseError:
+        raise
     except (OSError, subprocess.SubprocessError) as error:
-        raise ReleaseError('The Windows installer is not signed. The draft was preserved.') from error
-    if subject.returncode != 0 or thumb.returncode != 0:
-        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+        raise ReleaseError(_NOT_SIGNED) from error
     subject_text = subject.stdout.decode('utf-8', 'replace').strip()
     if subject_text.lower().startswith('subject='):
         subject_text = subject_text.split('=', 1)[1].strip()
-    found = re.search(r'([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){19})', thumb.stdout.decode('utf-8', 'replace'))
+    pairs = 19 if algorithm == 'sha1' else 31
+    found = re.search(
+        rf'([0-9A-Fa-f]{{2}}(?::[0-9A-Fa-f]{{2}}){{{pairs}}})',
+        thumb.stdout.decode('utf-8', 'replace'))
     if not subject_text or not found:
-        raise ReleaseError('The Windows installer is not signed. The draft was preserved.')
+        raise ReleaseError(_NOT_SIGNED)
     return subject_text, found.group(1).replace(':', '').lower()
 
 
