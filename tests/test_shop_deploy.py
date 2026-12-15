@@ -168,6 +168,7 @@ class ShopDeployTests(unittest.TestCase):
             self.assertEqual(pin['version'], '1.0.0-rc.3')
             self.assertEqual(pin['commit'], 'abc123')
             self.assertEqual(pin['sha256'], hashlib.sha256(payload).hexdigest())
+            self.assertIs(pin['windowsSigned'], False)
 
     def test_hostname_lookup_cannot_stall_shop_status(self):
         def hang(*args, **kwargs):

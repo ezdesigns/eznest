@@ -147,6 +147,10 @@ jobs:
           if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
             throw "Release builds require a code-signed eznest-setup.exe (status: $($sig.Status))."
           }
+          python -c "import json; from pathlib import Path; path=Path(r'installer/Output/BUILD.json'); pin=json.loads(path.read_text(encoding='utf-8')); pin['windowsSigned']=True; path.write_text(json.dumps(pin, indent=2)+'\n', encoding='utf-8')"
+          if ((Get-Content "installer\Output\BUILD.json" -Raw | ConvertFrom-Json).windowsSigned -ne $true) {
+            throw "BUILD.json did not record the installer signature."
+          }
           Write-Output "Signed by: $($sig.SignerCertificate.Subject)"
 
       - name: Upload the installer artifact

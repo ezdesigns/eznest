@@ -106,7 +106,7 @@ def artifacts(root):
     exe.write_bytes(b'synthetic windows package'); pkg.write_bytes(b'synthetic mac package')
     for path in (exe, pkg):
         path.with_name(path.name + '.sha256').write_text(release.digest(path) + '  ' + path.name + '\n')
-    win_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(exe))
+    win_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(exe), windowsSigned=True)
     mac_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(pkg), architecture='arm64',
                        applicationNotarized=True, packageNotarized=True, packageSigned=True,
                        installed=True, offlineFileFlows=True, restartPersistence=True, cleanup=True)
@@ -252,8 +252,18 @@ class PublicationTests(unittest.TestCase):
         with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
             release.resume(self.api, TAG)
         self.assertEqual(self.api.writes, [])
+        unsigned_pin = json.dumps({
+            'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
+        }).encode()
+        self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': unsigned_pin})
+        with patch('update_manifest.PUBLIC_KEY', self._public), \
+             self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.assets = [asset for asset in self.api.assets if asset['name'] != 'BUILD.json']
         pin = json.dumps({
             'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
+            'windowsSigned': True,
         }).encode()
         self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': pin})
         with patch('update_manifest.PUBLIC_KEY', self._public):
@@ -291,6 +301,39 @@ class PublicationTests(unittest.TestCase):
              patch('update_manifest.PUBLIC_KEY', self._public), \
              self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
             release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+
+    def test_resume_refuses_an_unsigned_preview_draft(self):
+        tag = 'v1.0.0-rc.12'
+        self.api.tag = COMMIT
+        self.api.rows = [{'tag_name': tag, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        document = update_manifest.sign_manifest(
+            update_manifest_support.SEED, version='1.0.0-rc.12', asset=exe.name,
+            sha256=release.digest(exe), schema_change=False)
+        manifest = self.root / 'update-manifest.json'
+        manifest.write_text(json.dumps(document), encoding='utf-8')
+        self.api.upload('1.0.0-rc.12', manifest)
+        self.api.assets.append({
+            'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(),
+            'digest': 'sha256:' + release.digest(exe)})
+        for recorded in ({}, {'windowsSigned': False}):
+            pin = {'version': '1.0.0-rc.12', 'commit': COMMIT, 'sha256': release.digest(exe), **recorded}
+            self.api.assets = [asset for asset in self.api.assets if asset['name'] != 'BUILD.json']
+            self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': json.dumps(pin).encode()})
+            self.api.writes.clear()
+            with self.subTest(recorded=recorded), patch('update_manifest.PUBLIC_KEY', self._public), \
+                 self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
+                release.resume(self.api, tag)
+            self.assertEqual(self.api.writes, [])
+
+    def test_publish_refuses_a_required_windows_build_without_a_recorded_signature(self):
+        pin = self.root / 'windows' / 'BUILD.json'
+        receipt = json.loads(pin.read_text(encoding='utf-8'))
+        receipt['windowsSigned'] = False
+        pin.write_text(json.dumps(receipt), encoding='utf-8')
+        with self.assertRaisesRegex(release.ReleaseError, 'not recorded as signed'):
+            self.publish()
         self.assertEqual(self.api.writes, [])
 
     def test_a_bad_update_manifest_keeps_the_draft(self):

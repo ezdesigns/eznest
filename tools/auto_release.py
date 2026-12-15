@@ -136,7 +136,18 @@ def verify_sidecar(path):
     return sidecar
 
 
-def checked_assets(directory, version, commit):
+def windows_signature_recorded(receipt):
+    """True only when BUILD.json records a valid Windows installer signature."""
+    return isinstance(receipt, dict) and receipt.get('windowsSigned') is True
+
+
+def require_windows_signature(receipt):
+    """The same check publish uses before a draft becomes public."""
+    if not windows_signature_recorded(receipt):
+        raise ReleaseError('The Windows installer is not recorded as signed. The draft was preserved.')
+
+
+def checked_assets(directory, version, commit, *, require_signed=False):
     directory = Path(directory)
     win, mac = directory / 'windows', directory / 'macos'
     if any(folder.is_symlink() or not folder.is_dir() for folder in (directory, win, mac)):
@@ -150,6 +161,8 @@ def checked_assets(directory, version, commit):
         if (receipt.get('version') != version or receipt.get('commit') != commit
                 or receipt.get('sha256') != digest(binary)):
             raise ReleaseError(f'Version, commit or checksum mismatch: {pin.name}.')
+        if require_signed and pin.name == 'BUILD.json':
+            require_windows_signature(receipt)
         if binary == pkg and (receipt.get('architecture') != 'arm64'
                 or not all(receipt.get(key) is True for key in
                            ('applicationNotarized', 'packageNotarized', 'packageSigned',
@@ -187,7 +200,8 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
         return state
     if state.get('windows_require_signed') is not True:
         raise ReleaseError('A Windows release must be signed.')
-    files = checked_assets(directory, version, state['sha'])
+    files = checked_assets(
+        directory, version, state['sha'], require_signed=True)
     tag = state['tag']
     release = next((r for r in github.releases() if r['tag_name'] == tag), None)
     if release is None:
@@ -294,6 +308,9 @@ def _checked_build_pin(github, pin, *, version, commit, installer_sha256):
     if (not isinstance(receipt, dict) or receipt.get('version') != version
             or receipt.get('commit') != commit or receipt.get('sha256') != installer_sha256):
         raise ReleaseError('Version, commit or checksum mismatch: BUILD.json.')
+    # Preview exemptions apply only while a draft is built. Publishing one,
+    # including a draft built earlier, still requires a recorded signature.
+    require_windows_signature(receipt)
 
 
 def resume(github, tag):

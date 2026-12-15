@@ -286,6 +286,8 @@ def write_release_pin(dest, version, commit, exe_path):
         'version': version,
         'commit': commit,
         'sha256': hashlib.sha256(exe.read_bytes()).hexdigest(),
+        # False until the release job records a valid installer signature.
+        'windowsSigned': False,
     }
     Path(dest).write_text(json.dumps(pin, indent=2) + '\n', encoding='utf-8')
     return pin
