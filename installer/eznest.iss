@@ -49,7 +49,7 @@ Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescr
 Name: "onyxpc"; Description: "This PC runs ONYX"; GroupDescription: "Shop server:"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json"
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "BUILD.json,tests\*,*\tests\*"
 Source: "install-shop.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-shop.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{src}\BUILD.json"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist
@@ -100,8 +100,9 @@ end;
 
 function UpdatesFlag(Param: String): String;
 begin
-  { Only fresh shop setup calls this. Upgrades preserve the saved choice. }
-  Result := '1';
+  { Only fresh shop setup calls this. Upgrades preserve the saved choice.
+    Update notices stay off until the shop turns them on. }
+  Result := '0';
 end;
 
 function IsUpgrade: Boolean;

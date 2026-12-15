@@ -53,7 +53,9 @@ class UpdateManifestTests(unittest.TestCase):
         self.assertTrue(text.startswith('# TEST ONLY'))
         self.assertNotIn(update_manifest.PUBLIC_KEY, text)
         self.assertNotEqual(update_manifest.PUBLIC_KEY, update_manifest_support.PUBLIC)
-        self.assertIsNotNone(update_manifest._decode(bytes.fromhex(update_manifest.PUBLIC_KEY)))
+        self.assertEqual(update_manifest.PUBLIC_KEY, 'PLACEHOLDER')
+        self.assertIn('TODO', Path(update_manifest.__file__).read_text(encoding='utf-8'))
+        self.assertIsNone(update_manifest._hex_bytes(update_manifest.PUBLIC_KEY, 32))
         document = update_manifest_support.signed_document(b'abc', '1.2.3', 'eznest-setup.exe')
         with self.assertRaisesRegex(ValueError, 'could not be checked'):
             update_manifest.confirmed_manifest(document, version='1.2.3', asset='eznest-setup.exe')
@@ -80,7 +82,11 @@ class UpdateManifestTests(unittest.TestCase):
                 source, signed_version, asset, schema=schema, signature=signature)
             assets.append(entry)
             pages[manifest_url] = update_manifest_support.manifest_bytes(document)
-        pages[shop_deploy.RELEASE_API] = json.dumps([{'tag_name': 'v' + version, 'assets': assets}]).encode()
+        pages[shop_deploy.RELEASE_API] = json.dumps([{
+            'tag_name': 'v' + version,
+            'assets': assets,
+            'author': {'login': 'github-actions[bot]'},
+        }]).encode()
         return pages
 
     def pull(self, root, pages):

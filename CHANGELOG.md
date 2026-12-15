@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 or rc.12 keep the previous notice until they install this fix.
+
 ## 1.0.0-rc.12
 
 - Show a small completed-nest counter beneath the workspace, shared by designers using the same host. Count successful new layouts once; improvements, reloads and repeated saves do not add counts. Tracking starts with this version, without estimating older work.

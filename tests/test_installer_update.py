@@ -15,6 +15,7 @@ from pathlib import Path
 
 import installer_update
 import installed_shop_fixture
+import update_manifest_support
 
 OK = textwrap.dedent('''
 import json, os, sys, time
@@ -37,6 +38,9 @@ class InstallerUpdateTests(unittest.TestCase):
             platform = patch('installer_update.sys.platform', 'linux')
             platform.start()
             self.addCleanup(platform.stop)
+        key = patch('update_manifest.PUBLIC_KEY', update_manifest_support.PUBLIC)
+        key.start()
+        self.addCleanup(key.stop)
 
     @unittest.skipUnless(os.name == 'nt' and sys.prefix != sys.base_prefix, 'Windows venv launch regression')
     def test_source_launch_keeps_venv_dependencies_and_process_identity(self):
@@ -84,7 +88,8 @@ class InstallerUpdateTests(unittest.TestCase):
         return shop, folder
 
     def stage(self, data, version, payload, name):
-        return installer_update.stage_file(data, version, hashlib.sha256(payload).hexdigest(), payload, name)
+        manifest = update_manifest_support.stored_manifest(payload, version, name)
+        return installer_update.stage_file(data, version, hashlib.sha256(payload).hexdigest(), payload, name, manifest=manifest)
 
     def test_setup_keeps_settings_when_the_new_build_starts(self):
         with tempfile.TemporaryDirectory() as tmp:

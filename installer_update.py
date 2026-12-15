@@ -104,14 +104,20 @@ def pending_state(data_dir):
     if file.is_symlink() or not file.resolve().is_relative_to((Path(data_dir) / 'updates' / 'incoming').resolve()):
         return None
     stored = pending.get('manifest')
-    if stored is not None:
-        try:
-            checked = update_manifest.check_stored_manifest(
-                stored, version=pending.get('version'), asset=pending.get('filename'))
-        except (TypeError, ValueError):
+    if not isinstance(stored, dict):
+        return None
+    try:
+        checked = update_manifest.check_stored_manifest(
+            stored, version=pending.get('version'), asset=pending.get('filename'))
+    except (TypeError, ValueError):
+        return None
+    if not checksum_matches(checked['sha256'], pending.get('sha256', '')):
+        return None
+    try:
+        if update_manifest.below_remembered_minimum(data_dir, pending.get('version', '')):
             return None
-        if not checksum_matches(checked['sha256'], pending.get('sha256', '')):
-            return None
+    except update_manifest.UpdateRejected:
+        return None
     if not file.is_file() or not checksum_matches(sha256_file(file), pending.get('sha256', '')):
         return None
     return pending
@@ -499,6 +505,11 @@ def apply_and_confirm(install_root, data_dir, wait_pid=None, timeout=CONFIRM_TIM
             break
         _stop(process)
         _log(data_dir, f'{version} did not start (attempt {attempt}).')
+    if started:
+        stored = pending.get('manifest') if isinstance(pending.get('manifest'), dict) else None
+        minimum = stored.get('minVersion') if isinstance(stored, dict) else None
+        if isinstance(minimum, str) and minimum:
+            update_manifest.remember_minimum(data_dir, minimum)
     if not started:
         _log(data_dir, f'Rolling back to {previous}.')
         rollback_files(install_root, backup)
@@ -582,15 +593,17 @@ def handoff_if_pending(install_root, data_dir):
     return True
 
 
-def stage_file(data_dir, version, digest, payload, filename, manifest=None):
+def stage_file(data_dir, version, digest, payload, filename, manifest=None, installed=None):
     if filename != Path(filename).name or '/' in filename or '\\' in filename or ':' in filename or Path(filename).suffix.lower() not in ('.exe', '.zip'):
         raise ValueError('Invalid update filename.')
-    # A shop download passes the signed manifest. Local rollback fixtures may omit it.
-    stored = None
-    if manifest is not None:
-        stored = update_manifest.check_stored_manifest(manifest, version=version, asset=filename)
-        if not checksum_matches(stored['sha256'], digest):
-            raise ValueError(update_manifest.UNCHECKED)
+    if not isinstance(manifest, dict):
+        raise ValueError(update_manifest.MISSING)
+    stored = update_manifest.check_stored_manifest(
+        manifest, version=version, asset=filename, installed=installed)
+    if not checksum_matches(stored['sha256'], digest):
+        raise ValueError(update_manifest.UNCHECKED)
+    if update_manifest.below_remembered_minimum(data_dir, version, installed):
+        raise ValueError(update_manifest.UNCHECKED)
     directory = updates_dir(data_dir)
     incoming = directory / 'incoming'
     incoming.mkdir(parents=True, exist_ok=True)
@@ -611,9 +624,8 @@ def stage_file(data_dir, version, digest, payload, filename, manifest=None):
         'channel': shop_deploy.load_shop(data_dir)['channel'],
         'verified': True,
         'applyOnRestart': not shop_deploy.portable_edition(),
+        'manifest': stored,
     }
-    if stored is not None:
-        pending['manifest'] = stored
     write_json(directory / 'pending.json', pending)
     return pending
 

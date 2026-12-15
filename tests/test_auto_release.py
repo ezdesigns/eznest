@@ -1,15 +1,24 @@
-"""Release policy and draft publication boundaries. No network or native OS changes."""
+"""Release policy and draft publication boundaries."""
 import copy
 import hashlib
+import http.server
 import json
 import os
 from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
 from tools import auto_release as release
 from tools import macos_release as mac
+import update_manifest
+import update_manifest_support
 
 COMMIT = 'a' * 40
 OTHER = 'b' * 40
@@ -43,6 +52,8 @@ class FakeGitHub:
     def request(self, method, path, data=None, **_kwargs):
         if method == 'GET' and path.endswith('git/ref/heads/main'):
             return {'object': {'sha': self.tip}}
+        if method == 'GET' and '/compare/' in path:
+            return {'status': getattr(self, 'compare_status', 'ahead')}
         if method == 'GET' and '/assets?' in path:
             return copy.deepcopy(self.assets)
         if method == 'GET' and path.endswith('/releases/7'):
@@ -60,8 +71,13 @@ class FakeGitHub:
     def upload(self, _tag, path):
         if path.name == self.fail_upload:
             raise release.ReleaseError('Fixture upload interruption')
-        self.assets.append({'name': path.name, 'digest': 'sha256:' +
+        body = Path(path).read_bytes()
+        self.assets.append({'name': path.name, 'id': len(self.assets) + 1,
+                            'body': body, 'digest': 'sha256:' +
                             ('0' * 64 if self.corrupt_upload else release.digest(path))})
+
+    def asset_bytes(self, asset):
+        return asset['body']
 
 
 class WindowsPreviewPolicyTests(unittest.TestCase):
@@ -88,6 +104,14 @@ class WindowsPreviewPolicyTests(unittest.TestCase):
         self.assertIn("require_signed: ${{ needs.plan.outputs.windows_require_signed != 'false' }}", workflow)
         windows = (release.ROOT / '.github/workflows/windows-installer.yml').read_text(encoding='utf-8')
         self.assertIn("inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')", windows)
+        self.assertIn('EZNEST_SIGNING_PUBLISHER', windows)
+        self.assertIn('does not match the pinned publisher', windows)
+        self.assertIn('HashAlgorithmName', windows)
+        self.assertIn('sha256', windows)
+
+    def test_unsigned_installer_bytes_are_refused_without_a_publisher_tool(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+            release.authenticode_publisher(b'synthetic windows package')
 
 
 def artifacts(root):
@@ -97,7 +121,7 @@ def artifacts(root):
     exe.write_bytes(b'synthetic windows package'); pkg.write_bytes(b'synthetic mac package')
     for path in (exe, pkg):
         path.with_name(path.name + '.sha256').write_text(release.digest(path) + '  ' + path.name + '\n')
-    win_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(exe))
+    win_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(exe), windowsSigned=True)
     mac_receipt = dict(version=VERSION, commit=COMMIT, sha256=release.digest(pkg), architecture='arm64',
                        applicationNotarized=True, packageNotarized=True, packageSigned=True,
                        installed=True, offlineFileFlows=True, restartPersistence=True, cleanup=True)
@@ -153,11 +177,37 @@ class PublicationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         artifacts(self.root)
         self.api = FakeGitHub()
+        self.publisher_subject = 'CN=EZ Designs, O=EZ Designs'
+        self.publisher_thumb = 'ab' * 20
+        self.publisher = patch.dict(os.environ, {
+            'EZNEST_SIGNING_PUBLISHER':
+            f'thumbprint={self.publisher_thumb};subject={self.publisher_subject}',
+        })
+        self.publisher.start()
+        self.authenticode = patch.object(
+            release, 'authenticode_publisher',
+            return_value=(self.publisher_subject, self.publisher_thumb))
+        self.authenticode.start()
+        self.addCleanup(self.publisher.stop)
+        self.addCleanup(self.authenticode.stop)
 
     def tearDown(self): self.temp.cleanup()
 
     def publish(self):
         return release.publish(self.api, event(), VERSION, self.root, upload=self.api.upload)
+
+    @property
+    def _public(self):
+        return update_manifest_support.PUBLIC
+
+    def _attach_signed_manifest(self):
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        document = update_manifest.sign_manifest(
+            update_manifest_support.SEED, version=VERSION, asset=exe.name,
+            sha256=release.digest(exe), schema_change=False)
+        path = self.root / 'update-manifest.json'
+        path.write_text(json.dumps(document), encoding='utf-8')
+        self.api.upload(VERSION, path)
 
     def test_both_platforms_are_verified_before_first_remote_write(self):
         pin = self.root / 'macos/MACOS-RELEASE.json'
@@ -178,15 +228,22 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.api.writes, [])
 
     def test_draft_then_all_checked_assets_then_publish(self):
-        self.assertTrue(self.publish()['should_release'])
-        self.assertEqual([w[0] for w in self.api.writes], ['POST','PATCH'])
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertIn('signed update manifest', waiting['reason'])
+        self.assertEqual([w[0] for w in self.api.writes], ['POST'])
         self.assertTrue(self.api.writes[0][2]['draft'])
+        self.assertEqual(self.api.writes[0][2]['target_commitish'], COMMIT)
+        self.assertEqual(len(self.api.assets), 7)
+        self.assertTrue((self.root / 'update-manifest-unsigned.json').is_file())
+        self.assertTrue(self.api.rows[0]['draft'])
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            published = self.publish()
+        self.assertTrue(published['should_release'])
+        self.assertEqual(self.api.writes[-1][0], 'PATCH')
         self.assertFalse(self.api.writes[-1][2]['draft'])
-        self.assertEqual(self.api.writes[0][2]['target_commitish'],COMMIT)
-        self.assertEqual(len(self.api.assets),7)
-        before = copy.deepcopy(self.api.writes)
-        self.assertFalse(self.publish()['should_release'])
-        self.assertEqual(self.api.writes,before)
+        self.assertFalse(self.api.rows[0]['draft'])
 
     def test_failed_upload_stays_draft_and_missing_identical_assets_resume(self):
         self.api.fail_upload = 'BUILD.json'
@@ -194,16 +251,122 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(self.api.rows[0]['draft'])
         self.assertFalse(any(w[0]=='PATCH' for w in self.api.writes))
         self.api.fail_upload = None
-        self.publish()
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertTrue(self.api.rows[0]['draft'])
+        self.assertEqual(len({a['name'] for a in self.api.assets}), 7)
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            self.publish()
         self.assertFalse(self.api.rows[0]['draft'])
-        self.assertEqual(len({a['name'] for a in self.api.assets}),7)
-        self.assertEqual(len(self.api.assets),7)
+        self.assertEqual(len({a['name'] for a in self.api.assets}), 8)
 
     def test_different_existing_asset_is_not_replaced(self):
         self.api.rows = [{'tag_name':TAG,'target_commitish':COMMIT,'draft':True,'id':7}]
         self.api.assets = [{'name':'eznest-setup.exe','digest':'sha256:'+'0'*64}]
         with self.assertRaises(release.ReleaseError): self.publish()
         self.assertEqual(self.api.writes,[])
+
+    def test_resume_uses_an_existing_tag_and_does_not_create_one(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'does not exist'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.tag = COMMIT
+        self.api.rows = [{'tag_name': TAG, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        self.api.assets = [{'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(),
+                            'digest': 'sha256:' + release.digest(exe)}]
+        self._attach_signed_manifest()
+        with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        pin = json.dumps({
+            'version': VERSION, 'commit': COMMIT, 'sha256': release.digest(exe),
+            'windowsSigned': True,
+        }).encode()
+        self.api.assets.append({'name': 'BUILD.json', 'id': 3, 'body': pin})
+        with patch('update_manifest.PUBLIC_KEY', self._public), \
+             patch.object(release, 'authenticode_publisher',
+                          side_effect=release.ReleaseError('The Windows installer is not signed. The draft was preserved.')), \
+             self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        with patch('update_manifest.PUBLIC_KEY', self._public):
+            state = release.resume(self.api, TAG)
+        self.assertTrue(state['should_release'])
+        self.assertEqual([item[0] for item in self.api.writes], ['PATCH'])
+        self.assertFalse(self.api.rows[0]['draft'])
+
+    def test_resume_stays_on_main_and_checks_the_build_pin(self):
+        self.api.tag = COMMIT
+        with patch.dict(os.environ, {
+            'GITHUB_ACTIONS': 'true',
+            'GITHUB_EVENT_NAME': 'workflow_dispatch',
+            'GITHUB_REF': 'refs/heads/feature',
+        }), patch('sys.argv', ['auto_release.py', 'resume', '--tag', TAG]):
+            with self.assertRaisesRegex(release.ReleaseError, 'main'):
+                release.main()
+        self.assertEqual(self.api.writes, [])
+        self.api.tip = OTHER
+        self.api.compare_status = 'diverged'
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main'}):
+            with self.assertRaisesRegex(release.ReleaseError, 'not on main'):
+                release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+        self.api.compare_status = 'ahead'
+        exe = self.root / 'windows' / 'eznest-setup.exe'
+        self.api.rows = [{'tag_name': TAG, 'target_commitish': COMMIT, 'draft': True, 'id': 7}]
+        pin = json.dumps({'version': VERSION, 'commit': OTHER, 'sha256': release.digest(exe)}).encode()
+        self.api.assets = [
+            {'name': 'eznest-setup.exe', 'id': 1, 'body': exe.read_bytes(), 'digest': 'sha256:' + release.digest(exe)},
+            {'name': 'BUILD.json', 'id': 3, 'body': pin},
+        ]
+        self._attach_signed_manifest()
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main'}), \
+             patch('update_manifest.PUBLIC_KEY', self._public), \
+             self.assertRaisesRegex(release.ReleaseError, 'BUILD.json'):
+            release.resume(self.api, TAG)
+        self.assertEqual(self.api.writes, [])
+
+    def test_preview_publish_without_the_pinned_signature_is_refused(self):
+        pin = self.root / 'windows' / 'BUILD.json'
+        for recorded in (None, False, True):
+            receipt = json.loads(pin.read_text(encoding='utf-8'))
+            receipt.pop('windowsSigned', None)
+            if recorded is not None:
+                receipt['windowsSigned'] = recorded
+            pin.write_text(json.dumps(receipt), encoding='utf-8')
+            self.api.writes.clear()
+            with self.subTest(recorded=recorded), \
+                 patch.object(release, 'authenticode_publisher', side_effect=release.ReleaseError(
+                     'The Windows installer is not signed. The draft was preserved.')), \
+                 self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release.publish(self.api, event(), '1.0.0-rc.12', self.root, upload=self.api.upload)
+            self.assertEqual(self.api.writes, [])
+
+    def test_an_edited_build_pin_cannot_stand_in_for_the_publisher(self):
+        pin = self.root / 'windows' / 'BUILD.json'
+        receipt = json.loads(pin.read_text(encoding='utf-8'))
+        receipt['windowsSigned'] = True
+        pin.write_text(json.dumps(receipt), encoding='utf-8')
+        with patch.object(release, 'authenticode_publisher', return_value=('CN=Other', 'cd' * 20)), \
+             self.assertRaisesRegex(release.ReleaseError, 'pinned publisher'):
+            self.publish()
+        self.assertEqual(self.api.writes, [])
+        waiting = self.publish()
+        self.assertFalse(waiting['should_release'])
+        self.assertEqual(self.api.writes[0][0], 'POST')
+        self.assertTrue(self.api.rows[0]['draft'])
+
+    def test_a_bad_update_manifest_keeps_the_draft(self):
+        self.publish()
+        path = self.root / 'update-manifest.json'
+        path.write_text('{"manifest": {"version": "nope"}, "signature": "00"}', encoding='utf-8')
+        self.api.upload(VERSION, path)
+        with patch('update_manifest.PUBLIC_KEY', self._public), self.assertRaises(release.ReleaseError):
+            self.publish()
+        self.assertTrue(self.api.rows[0]['draft'])
+        self.assertFalse(any(item[0] == 'PATCH' for item in self.api.writes))
 
     def test_uploaded_hash_mismatch_is_never_published(self):
         self.api.corrupt_upload=True
@@ -358,9 +521,322 @@ class OfflineAcceptanceTests(unittest.TestCase):
         self.assertNotIn('secrets.',validate)
         self.assertIn("github.event_name == 'workflow_run'",workflow)
         self.assertIn('needs: [plan, windows, macos]',workflow)
-        self.assertEqual(workflow.count('contents: write'),1)
+        self.assertEqual(workflow.count('contents: write'), 2)
+        resume = workflow.split('  resume:', 1)[1]
+        self.assertIn("github.event_name == 'workflow_dispatch'", resume)
+        self.assertIn('TAG: ${{ inputs.tag }}', resume)
+        self.assertIn('"$TAG"', resume)
+        self.assertNotIn('"${{ inputs.tag }}"', resume)
+        self.assertIn("^v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$", resume)
+        self.assertIn('refs/heads/main', resume)
+        self.assertIn('ref: main', resume)
+        for script in resume.split('run: |')[1:]:
+            self.assertNotIn('${{', script.split('\n      - ', 1)[0])
         self.assertNotIn('secrets:',workflow.split('  windows:',1)[1].split('  macos:',1)[0])
         windows=(root/'.github/workflows/windows-installer.yml').read_text(encoding="utf-8")
         self.assertIn('workflow_call:',windows)
         self.assertNotIn('  publish:',windows)
         self.assertNotIn('--clobber',windows)
+
+
+def _sign_tools():
+    return shutil.which('osslsigncode') and shutil.which('openssl')
+
+
+def _u16(value):
+    return struct.pack('<H', value)
+
+
+def _u32(value):
+    return struct.pack('<I', value)
+
+
+def _tiny_pe(magic):
+    """A one-section PE large enough for osslsigncode to attach a signature."""
+    dos = bytearray(0x80)
+    dos[0:2] = b'MZ'
+    struct.pack_into('<I', dos, 0x3C, 0x80)
+    if magic == 0x10B:
+        coff = _u16(0x14C) + _u16(1) + _u32(0) + _u32(0) + _u32(0) + _u16(224) + _u16(0x0102)
+        optional = bytearray(224)
+        struct.pack_into('<H', optional, 0, 0x10B)
+        struct.pack_into('<I', optional, 28, 0x400000)
+        struct.pack_into('<I', optional, 72, 0x100000)
+        struct.pack_into('<I', optional, 76, 0x1000)
+        struct.pack_into('<I', optional, 80, 0x100000)
+        struct.pack_into('<I', optional, 84, 0x1000)
+        struct.pack_into('<I', optional, 92, 16)
+    else:
+        coff = _u16(0x8664) + _u16(1) + _u32(0) + _u32(0) + _u32(0) + _u16(240) + _u16(0x0022)
+        optional = bytearray(240)
+        struct.pack_into('<H', optional, 0, 0x20B)
+        struct.pack_into('<Q', optional, 24, 0x140000000)
+        struct.pack_into('<Q', optional, 72, 0x100000)
+        struct.pack_into('<Q', optional, 80, 0x1000)
+        struct.pack_into('<Q', optional, 88, 0x100000)
+        struct.pack_into('<Q', optional, 96, 0x1000)
+        struct.pack_into('<I', optional, 108, 16)
+    optional[2] = 14
+    struct.pack_into('<I', optional, 16, 0x1000)
+    struct.pack_into('<I', optional, 20, 0x1000)
+    struct.pack_into('<I', optional, 32, 0x1000)
+    struct.pack_into('<I', optional, 36, 0x200)
+    struct.pack_into('<H', optional, 40, 6)
+    struct.pack_into('<H', optional, 48, 6)
+    struct.pack_into('<I', optional, 56, 0x2000)
+    struct.pack_into('<I', optional, 60, 0x200)
+    struct.pack_into('<H', optional, 68, 3)
+    section = bytearray(40)
+    section[0:5] = b'.text'
+    struct.pack_into('<I', section, 8, 1)
+    struct.pack_into('<I', section, 12, 0x1000)
+    struct.pack_into('<I', section, 16, 0x200)
+    struct.pack_into('<I', section, 20, 0x200)
+    struct.pack_into('<I', section, 36, 0x60000020)
+    blob = bytes(dos) + b'PE\0\0' + coff + bytes(optional) + bytes(section)
+    blob += bytes(0x200 - len(blob)) + b'\xC3' + bytes(0x1FF)
+    return blob
+
+
+def _openssl_subject(cert):
+    text = subprocess.check_output(
+        ['openssl', 'x509', '-in', str(cert), '-noout', '-subject', '-nameopt', 'RFC2253'],
+        text=True).strip()
+    return text.split('=', 1)[1].strip()
+
+
+def _openssl_fingerprint(cert, algorithm):
+    text = subprocess.check_output(
+        ['openssl', 'x509', '-in', str(cert), '-noout', '-fingerprint', f'-{algorithm}'],
+        text=True)
+    return text.split('=', 1)[1].replace(':', '').strip().lower()
+
+
+def _pin(cert, algorithm, prefix=False):
+    thumb = _openssl_fingerprint(cert, algorithm)
+    label = f'{algorithm}:{thumb}' if prefix else thumb
+    return f'thumbprint={label};subject={_openssl_subject(cert)}'
+
+
+def _make_cert(directory, name, common_name, crl_url=None):
+    key = directory / f'{name}.key'
+    cert = directory / f'{name}.crt'
+    config = directory / f'{name}.cnf'
+    crl = f'crlDistributionPoints=URI:{crl_url}\n' if crl_url else ''
+    config.write_text(
+        '[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n'
+        '[dn]\n'
+        f'CN={common_name}\nO={common_name}\n'
+        '[v3]\nbasicConstraints=CA:TRUE\n'
+        f'{crl}',
+        encoding='utf-8')
+    subprocess.check_call(
+        ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-keyout', str(key),
+         '-out', str(cert), '-days', '2', '-nodes', '-config', str(config)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return cert, key
+
+
+def _sign_pe(source, dest, cert, key, extra=None):
+    command = ['osslsigncode', 'sign', '-certs', str(cert), '-key', str(key)]
+    if extra is not None:
+        command += ['-ac', str(extra)]
+    command += ['-h', 'sha256', '-in', str(source), '-out', str(dest)]
+    subprocess.check_call(command, stdout=subprocess.DEVNULL)
+
+
+def _crl_der(directory, cert, key):
+    (directory / 'index.txt').write_text('', encoding='utf-8')
+    (directory / 'crlnumber').write_text('01\n', encoding='utf-8')
+    config = directory / 'ca.cnf'
+    config.write_text(
+        '[ca]\ndefault_ca=CA\n[CA]\n'
+        f'dir={directory}\n'
+        'database=$dir/index.txt\ncrlnumber=$dir/crlnumber\n'
+        f'certificate={cert}\nprivate_key={key}\n'
+        'default_md=sha256\ndefault_crl_days=2\n',
+        encoding='utf-8')
+    pem = directory / 'crl.pem'
+    subprocess.check_call(
+        ['openssl', 'ca', '-batch', '-config', str(config), '-gencrl', '-out', str(pem)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    der = directory / 'crl.der'
+    subprocess.check_call(
+        ['openssl', 'crl', '-in', str(pem), '-inform', 'PEM', '-outform', 'DER', '-out', str(der)],
+        stdout=subprocess.DEVNULL)
+    return der.read_bytes()
+
+
+class _FlakyCRL(http.server.BaseHTTPRequestHandler):
+    remaining = 0
+    body = b''
+
+    def do_GET(self):
+        if type(self).remaining:
+            type(self).remaining -= 1
+            self.connection.close()
+            return
+        data = type(self).body
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/pkix-crl')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, _fmt, *_args):
+        return
+
+
+class SignatureVerificationLineTests(unittest.TestCase):
+    def test_only_the_timestamp_verification_line_is_refused(self):
+        output = (
+            'Timestamp Server Signature verification: ok\n'
+            'Signature verification: failed\n'
+        ).encode()
+        completed = subprocess.CompletedProcess(['osslsigncode', 'verify'], 0, stdout=output, stderr=b'')
+        with patch.object(release.subprocess, 'run', return_value=completed):
+            with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release._verify_pinned_signature(Path('eznest-setup.exe'), Path('signer.pem'))
+
+
+class PublisherPinFormatTests(unittest.TestCase):
+    def test_sha1_and_sha256_thumbprints_are_accepted(self):
+        cases = (
+            ('ab' * 20, 'sha1', False),
+            ('cd' * 32, 'sha256', False),
+            ('ab' * 20, 'sha1', True),
+            ('cd' * 32, 'sha256', True),
+            ('CD' * 32, 'SHA256', True),
+        )
+        for thumb, prefix, labeled in cases:
+            with self.subTest(prefix=prefix, labeled=labeled):
+                token = f'{prefix}:{thumb}' if labeled else thumb
+                with patch.dict(os.environ, {
+                    'EZNEST_SIGNING_PUBLISHER': f'thumbprint={token};subject=CN=EZ Designs',
+                }):
+                    subject, found = release.pinned_publisher()
+                self.assertEqual(subject, 'CN=EZ Designs')
+                self.assertEqual(found, thumb.lower())
+
+    def test_other_thumbprint_forms_are_rejected(self):
+        rejected = (
+            '',
+            'thumbprint=abcd;subject=CN=X',
+            'thumbprint=' + ('ab' * 16) + ';subject=CN=X',
+            'thumbprint=' + ('ab' * 24) + ';subject=CN=X',
+            'thumbprint=sha384:' + ('ab' * 24) + ';subject=CN=X',
+            'thumbprint=sha1:' + ('ab' * 32) + ';subject=CN=X',
+            'thumbprint=sha256:' + ('ab' * 20) + ';subject=CN=X',
+            'thumbprint=' + ('ab' * 20) + ';subject=',
+            'thumbprint=' + ('ab' * 20) + ';subject=CN=X\nY',
+            'thumbprint=' + ':'.join(['AA'] * 20) + ';subject=CN=X',
+            'subject=CN=X;thumbprint=' + ('ab' * 20),
+        )
+        for value in rejected:
+            with self.subTest(value=value):
+                with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': value}):
+                    with self.assertRaisesRegex(release.ReleaseError, 'not configured'):
+                        release.pinned_publisher()
+
+
+class AuthenticodeCheckerTests(unittest.TestCase):
+    def setUp(self):
+        if not _sign_tools():
+            if os.environ.get('GITHUB_ACTIONS') == 'true' and os.name != 'nt':
+                self.fail('osslsigncode and openssl are required to check a signed installer')
+            self.skipTest('osslsigncode and openssl are required to check a signed installer')
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.unsigned = self.root / 'unsigned.exe'
+        self.unsigned.write_bytes(_tiny_pe(0x10B))
+        self.signer, self.signer_key = _make_cert(self.root, 'signer', 'EZ Nest Test')
+        self.other, self.other_key = _make_cert(self.root, 'other', 'Other Signer')
+        self.signed = self.root / 'signed.exe'
+        _sign_pe(self.unsigned, self.signed, self.signer, self.signer_key)
+        unsigned64 = self.root / 'unsigned64.exe'
+        unsigned64.write_bytes(_tiny_pe(0x20B))
+        self.signed64 = self.root / 'signed64.exe'
+        _sign_pe(unsigned64, self.signed64, self.signer, self.signer_key)
+        self.wrong = self.root / 'wrong.exe'
+        _sign_pe(self.unsigned, self.wrong, self.other, self.other_key)
+        self.extra = self.root / 'extra.exe'
+        _sign_pe(self.unsigned, self.extra, self.signer, self.signer_key, extra=self.other)
+
+    def tearDown(self):
+        if hasattr(self, 'temp'):
+            self.temp.cleanup()
+
+    def _require(self, payload, pin):
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': pin}):
+            release.require_pinned_authenticode(payload)
+
+    def test_signed_installer_matches_sha1_and_sha256_pins(self):
+        signed = self.signed.read_bytes()
+        self.assertGreater(release._pe_certificate_size(signed), 0)
+        self.assertEqual(release._pe_certificate_size(self.unsigned.read_bytes()), 0)
+        self.assertGreater(release._pe_certificate_size(self.signed64.read_bytes()), 0)
+        for algorithm, prefix in (('sha1', False), ('sha256', False), ('sha256', True)):
+            with self.subTest(algorithm=algorithm, prefix=prefix):
+                self._require(signed, _pin(self.signer, algorithm, prefix))
+                self._require(self.signed64.read_bytes(), _pin(self.signer, algorithm, prefix))
+
+    def test_unsigned_pe_is_refused(self):
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': _pin(self.signer, 'sha256')}):
+            with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
+                release.authenticode_publisher(self.unsigned.read_bytes())
+
+    def test_wrong_signer_is_refused(self):
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(self.wrong.read_bytes(), _pin(self.signer, 'sha256'))
+
+    def test_pinned_cert_in_the_bag_is_refused_when_another_key_signed(self):
+        payload = self.extra.read_bytes()
+        subject, thumb = None, None
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': _pin(self.signer, 'sha1')}):
+            subject, thumb = release.authenticode_publisher(payload)
+        self.assertEqual(thumb, _openssl_fingerprint(self.signer, 'sha1'))
+        self.assertNotEqual(subject, _openssl_subject(self.other))
+        self._require(payload, _pin(self.signer, 'sha256', prefix=True))
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(payload, _pin(self.other, 'sha1'))
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(payload, _pin(self.other, 'sha256'))
+
+    def test_revocation_download_failure_is_not_reported_as_unsigned(self):
+        sock = socket.socket()
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        folder = self.root / 'revoked-net'
+        folder.mkdir()
+        cert, key = _make_cert(folder, 'rev', 'Revocation Net', f'http://127.0.0.1:{port}/crl')
+        unsigned = folder / 'unsigned.exe'
+        unsigned.write_bytes(_tiny_pe(0x10B))
+        signed = folder / 'signed.exe'
+        _sign_pe(unsigned, signed, cert, key)
+        started = time.perf_counter()
+        with self.assertRaisesRegex(release.ReleaseError, 'revocation-check network failure') as caught:
+            self._require(signed.read_bytes(), _pin(cert, 'sha256'))
+        self.assertNotIn('not signed', str(caught.exception))
+        self.assertGreaterEqual(time.perf_counter() - started, 1.5)
+
+    def test_revocation_download_succeeds_after_a_transient_failure(self):
+        _FlakyCRL.remaining = 2
+        _FlakyCRL.body = b''
+        server = http.server.HTTPServer(('127.0.0.1', 0), _FlakyCRL)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        folder = self.root / 'revoked-retry'
+        folder.mkdir()
+        cert, key = _make_cert(folder, 'retry', 'Revocation Retry', f'http://127.0.0.1:{port}/crl')
+        _FlakyCRL.body = _crl_der(folder, cert, key)
+        unsigned = folder / 'unsigned.exe'
+        unsigned.write_bytes(_tiny_pe(0x10B))
+        signed = folder / 'signed.exe'
+        _sign_pe(unsigned, signed, cert, key)
+        self._require(signed.read_bytes(), _pin(cert, 'sha1'))
+        self.assertEqual(_FlakyCRL.remaining, 0)
