@@ -106,8 +106,20 @@ class WindowsPreviewPolicyTests(unittest.TestCase):
         self.assertIn("inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')", windows)
         self.assertIn('EZNEST_SIGNING_PUBLISHER', windows)
         self.assertIn('does not match the pinned publisher', windows)
-        self.assertIn('HashAlgorithmName', windows)
-        self.assertIn('sha256', windows)
+        self.assertIn('Test-SamePublisherSubject', windows)
+        self.assertIn('azure/login@v3', windows)
+        self.assertIn('azure/artifact-signing-action@v2', windows)
+        self.assertNotIn('HashAlgorithmName', windows)
+        self.assertLess(
+            windows.index('Sign the app with Azure Artifact Signing'),
+            windows.index('Record the app publisher and package the installer'))
+        self.assertLess(
+            windows.index('Record the app publisher and package the installer'),
+            windows.index('Sign the installer with Azure Artifact Signing'))
+        self.assertLess(
+            windows.index('Sign the installer with Azure Artifact Signing'),
+            windows.index('Write the checksum from version.json'))
+        self.assertIn("steps.azure-signing.outputs.enabled == 'true'", windows)
 
     def test_unsigned_installer_bytes_are_refused_without_a_publisher_tool(self):
         with self.assertRaisesRegex(release.ReleaseError, 'not signed'):
@@ -532,7 +544,13 @@ class OfflineAcceptanceTests(unittest.TestCase):
         self.assertIn('ref: main', resume)
         for script in resume.split('run: |')[1:]:
             self.assertNotIn('${{', script.split('\n      - ', 1)[0])
-        self.assertNotIn('secrets:',workflow.split('  windows:',1)[1].split('  macos:',1)[0])
+        windows_job = workflow.split('  windows:',1)[1].split('  macos:',1)[0]
+        self.assertIn('id-token: write', windows_job)
+        self.assertIn('AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}', windows_job)
+        self.assertIn('AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}', windows_job)
+        self.assertIn('AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}', windows_job)
+        self.assertNotIn('secrets: inherit', windows_job)
+        self.assertNotIn('MACOS_', windows_job)
         windows=(root/'.github/workflows/windows-installer.yml').read_text(encoding="utf-8")
         self.assertIn('workflow_call:',windows)
         self.assertNotIn('  publish:',windows)
@@ -718,6 +736,22 @@ class PublisherPinFormatTests(unittest.TestCase):
                 self.assertEqual(subject, 'CN=EZ Designs')
                 self.assertEqual(found, thumb.lower())
 
+    def test_subject_pin_accepts_spacing_and_state_alias(self):
+        dotted = 'CN=Ez Designs, O=Ez Designs, L=City, S=Washington, C=US'
+        compact = 'C=US,ST=Washington,L=City,O=Ez Designs,CN=Ez Designs'
+        self.assertEqual(release.publisher_pin.subject_key(dotted), release.publisher_pin.subject_key(compact))
+        self.assertTrue(release.publisher_pin.same(dotted, 'OID.2.5.4.8=Washington, CN=Ez Designs, O=Ez Designs, L=City, C=US'))
+        self.assertFalse(release.publisher_pin.same(dotted, 'CN=Other, O=Ez Designs, L=City, ST=Washington, C=US'))
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': 'subject=' + dotted}):
+            subject, thumb = release.pinned_publisher()
+        self.assertEqual(subject, dotted)
+        self.assertEqual(thumb, '')
+        self.assertTrue(release.publisher_pin.file_configured('A' * 40))
+        self.assertTrue(release.publisher_pin.file_configured('subject=' + dotted))
+        self.assertFalse(release.publisher_pin.file_configured('not a publisher'))
+        self.assertFalse(release.publisher_pin.file_configured('subject=not a publisher'))
+        self.assertFalse(release.publisher_pin.file_configured(''))
+
     def test_other_thumbprint_forms_are_rejected(self):
         rejected = (
             '',
@@ -788,6 +822,19 @@ class AuthenticodeCheckerTests(unittest.TestCase):
     def test_wrong_signer_is_refused(self):
         with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
             self._require(self.wrong.read_bytes(), _pin(self.signer, 'sha256'))
+
+    def test_a_rotated_certificate_matches_the_subject_only(self):
+        subject = _openssl_subject(self.signer)
+        signed = self.signed.read_bytes()
+        self._require(signed, 'subject=' + subject)
+        stale = 'thumbprint=' + ('ab' * 32) + ';subject=' + subject
+        self._require(signed, stale)
+        _found_subject, found_thumb = None, None
+        with patch.dict(os.environ, {'EZNEST_SIGNING_PUBLISHER': stale}):
+            _found_subject, found_thumb = release.authenticode_publisher(signed)
+        self.assertNotEqual(found_thumb, 'ab' * 32)
+        with self.assertRaisesRegex(release.ReleaseError, 'does not match'):
+            self._require(signed, 'subject=' + _openssl_subject(self.other))
 
     def test_pinned_cert_in_the_bag_is_refused_when_another_key_signed(self):
         payload = self.extra.read_bytes()

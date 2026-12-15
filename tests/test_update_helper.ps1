@@ -14,9 +14,14 @@ Assert ((Compare-ReleaseVersion '1.0.0+build' '1.0.0') -eq 0) 'Build metadata ch
 Reject { Compare-ReleaseVersion 'bad' '1.0.0' }
 
 function Get-AuthenticodeSignature { param($LiteralPath) return $script:signature }
-$script:signature = @{ Status='Valid'; SignerCertificate=@{Thumbprint='trusted'} }
+$script:signature = @{ Status='Valid'; SignerCertificate=@{Thumbprint='trusted'; Subject='CN=Ez Designs, O=Ez Designs, L=City, S=Washington, C=US'} }
 Assert-Publisher 'synthetic.exe' 'trusted'
 Reject { Assert-Publisher 'synthetic.exe' 'other' }
+Assert-Publisher 'synthetic.exe' 'subject=C=US, ST=Washington, L=City, O=Ez Designs, CN=Ez Designs'
+Assert-Publisher 'synthetic.exe' ('thumbprint=' + ('ab' * 32) + ';subject=CN=Ez Designs, O=Ez Designs, L=City, S=Washington, C=US')
+Reject { Assert-Publisher 'synthetic.exe' 'subject=CN=Other, O=Ez Designs, L=City, S=Washington, C=US' }
+Assert ((Get-PublisherSubjectKey 'CN=Ez Designs, O=Ez Designs, L=City, S=Washington, C=US') -eq (Get-PublisherSubjectKey 'CN=Ez Designs,O=Ez Designs,L=City,ST=Washington,C=US')) 'Subject normalization diverged.'
+Assert ((Get-PublisherSubjectKey 'CN=Ez Designs, O=Ez Designs, L=City, S=Washington, C=US') -eq (Get-PublisherSubjectKey 'OID.2.5.4.8=Washington, CN=Ez Designs, O=Ez Designs, L=City, C=US')) 'OID subject normalization diverged.'
 $script:signature.Status = 'NotSigned'
 Reject { Assert-Publisher 'synthetic.exe' 'trusted' }
 

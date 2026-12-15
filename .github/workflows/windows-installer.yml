@@ -1,7 +1,10 @@
 name: Windows installer
 
-# CI produces unsigned test installers and never reads publisher credentials.
-# Release builds (workflow_call from auto-release, or v* tags) fail unless the installer is signed.
+# Pull requests and manual runs stay unsigned and do not sign.
+# A release build (workflow_call from auto-release, or a v* tag) signs with
+# Azure Artifact Signing only when every Azure value below is set. Otherwise
+# it stays unsigned, and publication still refuses an unsigned installer.
+# Release builds fail unless the installer is signed.
 # version.json is the only version number. build_windows.py passes it to Inno Setup.
 # Release publication is owned by auto-release.yml after both platforms pass.
 # workflow_dispatch uploads the same exe as an artifact and does not publish a release.
@@ -19,6 +22,13 @@ on:
         required: false
         default: true
         type: boolean
+    secrets:
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
   workflow_dispatch:
   pull_request:
   push:
@@ -36,7 +46,14 @@ jobs:
   installer:
     name: Build eznest-setup.exe
     runs-on: windows-latest
+    # Empty on pull requests, so those checks do not wait on the release environment.
+    # A release uses eznest-release so Azure login's federated credential can stay
+    # repo:ezdesigns/eznest:environment:eznest-release for every tag.
+    environment: ${{ (inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')) && 'eznest-release' || '' }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -105,11 +122,47 @@ jobs:
           Write-Output "Inno Setup 6.7.3 verified: $chosen"
           exit 0
 
+      - name: Note whether Azure Artifact Signing is configured
+        id: azure-signing
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          $names = @(
+            'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_SUBSCRIPTION_ID',
+            'ARTIFACT_SIGNING_ENDPOINT', 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE'
+          )
+          $missing = @($names | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          if ($missing.Count -eq $names.Count) {
+            'enabled=false' | Add-Content -Path $env:GITHUB_OUTPUT
+            Write-Output 'Azure Artifact Signing is not configured. This build stays unsigned.'
+            exit 0
+          }
+          if ($missing.Count -gt 0) {
+            throw "Azure Artifact Signing is incomplete. Set every value or none. Missing: $($missing -join ', ')"
+          }
+          'enabled=true' | Add-Content -Path $env:GITHUB_OUTPUT
+          Write-Output 'Azure Artifact Signing is configured. The app and installer will be signed.'
+
       - name: Build the shop installer
         shell: pwsh
         env:
           EZ_NEST_COMMIT: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          AZURE_ARTIFACT_SIGNING: ${{ steps.azure-signing.outputs.enabled }}
         run: |
+          if ($env:AZURE_ARTIFACT_SIGNING -eq 'true') {
+            python build_windows.py --portable-only --out (Join-Path $env:RUNNER_TEMP "eznest-build")
+            if ($LASTEXITCODE -ne 0) { throw "The app build failed." }
+            $app = Join-Path $env:RUNNER_TEMP "eznest-build\dist\eznest\eznest.exe"
+            if (-not (Test-Path -LiteralPath $app)) { throw "eznest.exe was not produced." }
+            exit 0
+          }
           python build_windows.py --out (Join-Path $env:RUNNER_TEMP "eznest-build")
           $setup = "installer\Output\eznest-setup.exe"
           $pin = "installer\Output\BUILD.json"
@@ -120,6 +173,89 @@ jobs:
           $expected = (Get-Content $pin -Raw | ConvertFrom-Json).sha256
           $actual = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           if ($expected -ne $actual) { throw "BUILD.json sha256 does not match eznest-setup.exe" }
+
+      - name: Azure login
+        if: steps.azure-signing.outputs.enabled == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the app with Azure Artifact Signing
+        if: steps.azure-signing.outputs.enabled == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\eznest-build\dist\eznest\eznest.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
+      - name: Record the app publisher and package the installer
+        if: steps.azure-signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          EZ_NEST_COMMIT: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./installer/update-shop.ps1
+          $releaseDir = Join-Path $env:RUNNER_TEMP 'eznest-build\dist\eznest'
+          $app = Join-Path $releaseDir 'eznest.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $app
+          if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+            throw "The signed app did not validate (status: $($signature.Status))."
+          }
+          $subject = $signature.SignerCertificate.Subject
+          if (-not [string]::IsNullOrWhiteSpace($env:EZNEST_SIGNING_PUBLISHER)) {
+            $expected = Get-PinnedPublisherSubject $env:EZNEST_SIGNING_PUBLISHER
+            if (-not $expected) { throw 'The Windows signing publisher is not configured.' }
+            if (-not (Test-SamePublisherSubject $subject $expected)) {
+              throw 'The app signature does not match the pinned publisher.'
+            }
+          }
+          $recorded = 'subject=' + $subject
+          [IO.File]::WriteAllText((Join-Path $releaseDir 'update-publisher.txt'), $recorded, [Text.UTF8Encoding]::new($false))
+          python -c "import os; from pathlib import Path; import build_windows; build_windows.compile_setup(Path(os.environ['RUNNER_TEMP'])/'eznest-build'/'dist'/'eznest')"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging the signed app failed.' }
+          if (-not (Test-Path -LiteralPath 'installer\Output\eznest-setup.exe')) { throw 'eznest-setup.exe was not produced' }
+
+      - name: Sign the installer with Azure Artifact Signing
+        if: steps.azure-signing.outputs.enabled == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\installer\Output\eznest-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
 
       - name: Write the checksum from version.json
         shell: pwsh
@@ -143,40 +279,17 @@ jobs:
         env:
           EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          . ./installer/update-shop.ps1
           $setup = "installer\Output\eznest-setup.exe"
-          $expected = $env:EZNEST_SIGNING_PUBLISHER
-          if ([string]::IsNullOrWhiteSpace($expected) -or $expected -notmatch '^thumbprint=(?:(?<algo>sha1|sha256):)?(?<thumb>[0-9A-Fa-f]+);subject=(?<subject>.+)$') {
-            throw "The Windows signing publisher is not configured."
-          }
-          $algo = $Matches['algo']
-          $thumb = $Matches['thumb']
-          $subject = $Matches['subject'].Trim()
-          if ([string]::IsNullOrWhiteSpace($subject) -or $subject -match '[\r\n]') {
-            throw "The Windows signing publisher is not configured."
-          }
-          $useSha256 = $false
-          if ($algo -eq 'sha256' -or ([string]::IsNullOrEmpty($algo) -and $thumb.Length -eq 64)) {
-            if ($thumb.Length -ne 64) { throw "The Windows signing publisher is not configured." }
-            $useSha256 = $true
-          } elseif ($algo -eq 'sha1' -or ([string]::IsNullOrEmpty($algo) -and $thumb.Length -eq 40)) {
-            if ($thumb.Length -ne 40) { throw "The Windows signing publisher is not configured." }
-          } else {
-            throw "The Windows signing publisher is not configured."
-          }
+          $expected = Get-PinnedPublisherSubject $env:EZNEST_SIGNING_PUBLISHER
+          if (-not $expected) { throw "The Windows signing publisher is not configured." }
           $sig = Get-AuthenticodeSignature -FilePath $setup
           Write-Output "Signature status: $($sig.Status)"
           if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
             throw "Release builds require a code-signed eznest-setup.exe (status: $($sig.Status))."
           }
-          if ($useSha256) {
-            $hash = $sig.SignerCertificate.GetCertHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
-            $actualThumb = ([System.BitConverter]::ToString($hash)).Replace('-', '').ToLower()
-          } else {
-            $actualThumb = $sig.SignerCertificate.Thumbprint.ToLower()
-          }
-          $actualSubject = $sig.SignerCertificate.Subject
-          $compact = { param($value) return ([string]$value -replace '\s', '') }
-          if ($actualThumb.ToLower() -ne $thumb.ToLower() -or (& $compact $actualSubject) -ne (& $compact $subject)) {
+          if (-not (Test-SamePublisherSubject $sig.SignerCertificate.Subject $expected)) {
             throw "The installer signature does not match the pinned publisher."
           }
           python -c "import json; from pathlib import Path; path=Path(r'installer/Output/BUILD.json'); pin=json.loads(path.read_text(encoding='utf-8')); pin['windowsSigned']=True; path.write_text(json.dumps(pin, indent=2)+'\n', encoding='utf-8')"

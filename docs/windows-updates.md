@@ -57,7 +57,7 @@ separate protected release environment with required reviewers, trusted branch
 restrictions, and environment-scoped credentials. Do not store publisher keys as
 repository-wide secrets. No signing material belongs in Git.
 Unsigned builds remain installable manually but cannot use this elevated flow.
-Certificate rotation requires a separately validated/manual bootstrap upgrade.
+A replacement certificate with the same subject is accepted on update. A build that stored only a certificate thumbprint still expects that same certificate.
 
 ## Trust and recovery
 

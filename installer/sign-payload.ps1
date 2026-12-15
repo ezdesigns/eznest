@@ -11,5 +11,6 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'App signing failed.' }
   $signature = Get-AuthenticodeSignature -LiteralPath $App
   if ($signature.Status -ne 'Valid') { throw 'The signed app did not validate.' }
-  [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $App) 'update-publisher.txt'), $signature.SignerCertificate.Thumbprint)
+  $subject = 'subject=' + $signature.SignerCertificate.Subject
+  [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $App) 'update-publisher.txt'), $subject, [Text.UTF8Encoding]::new($false))
 } finally { if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force } }

@@ -22,7 +22,9 @@ A subsequent version-bump PR activates the build path; existing versions remain 
   source/version pin and an actual fresh install on the disposable Windows VM.
   Every Windows release, including release candidates, requires trusted Authenticode
   signing. The planner does not exempt a version. Missing or unrecognized planner
-  output fails closed and still requires signing. The installed one-click updater's signature and
+  output fails closed and still requires signing. Optional Azure Artifact Signing
+  setup is in [azure-signing.md](azure-signing.md). Pull request builds stay unsigned
+  until those values are set. The installed one-click updater's signature and
   signed-manifest protections are unchanged. The old tag-only publisher
   is removed; tags/PR/manual runs can build candidates but cannot publish alone.
 - Mac runs on a disposable GitHub-hosted macOS 26 Apple-Silicon VM. It requires

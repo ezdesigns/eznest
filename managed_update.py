@@ -1,9 +1,10 @@
 """Interactive Windows entry point; never elevate the shop server itself."""
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
+
+import publisher_pin
 
 
 def program_directories():
@@ -26,10 +27,10 @@ def supported(root):
     if not any(root.is_relative_to(p) and root != p for p in protected):
         return False
     try:
-        thumbprint = (root / 'update-publisher.txt').read_text().strip()
+        recorded = (root / 'update-publisher.txt').read_text(encoding='utf-8-sig').strip()
     except OSError:
         return False
-    return bool(re.fullmatch('[A-Fa-f0-9]{40}', thumbprint) and (root / 'update-shop.ps1').is_file() and (root / 'eznest.exe').is_file())
+    return bool(publisher_pin.file_configured(recorded) and (root / 'update-shop.ps1').is_file() and (root / 'eznest.exe').is_file())
 
 
 def request():

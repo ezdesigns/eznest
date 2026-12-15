@@ -15,6 +15,7 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from macos_service_config import version_key
+import publisher_pin
 import update_manifest
 
 # The owner attaches this to the draft after signing offline. It is the only
@@ -139,8 +140,6 @@ def verify_sidecar(path):
 
 
 PUBLISHER_ENV = 'EZNEST_SIGNING_PUBLISHER'
-_PUBLISHER = re.compile(
-    r'^thumbprint=(?:(sha1|sha256):)?([0-9A-Fa-f]+);subject=(.+)$', re.DOTALL | re.IGNORECASE)
 _REVOCATION_BACKOFF = (0.25, 0.5, 1.0)
 _REVOCATION_NETWORK = (
     'curl failure', "couldn't connect", 'could not connect', 'faild to get crl',
@@ -154,29 +153,16 @@ _SUBJECT_KEY_ID = bytes((0x55, 0x1D, 0x0E))
 
 
 def _parse_publisher(raw):
-    """SHA-1 (40 hex) or SHA-256 (64 hex) thumbprint, with an optional digest prefix."""
-    match = _PUBLISHER.fullmatch(str(raw or '').strip())
-    if not match:
-        return None
-    prefix, thumb, subject = match.group(1), match.group(2), match.group(3).strip()
-    prefix = prefix.lower() if prefix else ''
-    if not subject or any(char in subject for char in '\r\n'):
-        return None
-    if prefix == 'sha1' and len(thumb) == 40:
-        algorithm = 'sha1'
-    elif prefix == 'sha256' and len(thumb) == 64:
-        algorithm = 'sha256'
-    elif not prefix and len(thumb) == 40:
-        algorithm = 'sha1'
-    elif not prefix and len(thumb) == 64:
-        algorithm = 'sha256'
-    else:
-        return None
-    return subject, thumb.lower(), algorithm
+    """Subject pin, or a legacy thumbprint pin. The thumbprint is not the identity."""
+    return publisher_pin.parse_pin(raw)
 
 
 def pinned_publisher():
-    """Subject and thumbprint from EZNEST_SIGNING_PUBLISHER. Unset or unusable fails closed."""
+    """Subject from EZNEST_SIGNING_PUBLISHER. Unset or unusable fails closed.
+
+    The second value is a legacy thumbprint when the old form is set. Publish
+    matches the certificate subject, because Artifact Signing rotates certificates.
+    """
     parsed = _parse_publisher(os.environ.get(PUBLISHER_ENV, ''))
     if not parsed:
         raise ReleaseError('The Windows signing publisher is not configured. The draft was preserved.')
@@ -186,11 +172,9 @@ def pinned_publisher():
 
 def _configured_thumbprint_algorithm():
     parsed = _parse_publisher(os.environ.get(PUBLISHER_ENV, ''))
-    return parsed[2] if parsed else 'sha1'
-
-
-def _compact(value):
-    return ''.join(str(value).split())
+    if not parsed or not parsed[2]:
+        return 'sha1'
+    return parsed[2]
 
 
 def _der_read(data, index):
@@ -408,10 +392,14 @@ def authenticode_publisher(payload):
 
 
 def require_pinned_authenticode(payload):
-    """Publish and resume both use this. BUILD.json is not the signature check."""
-    expected_subject, expected_thumb = pinned_publisher()
-    subject, thumb = authenticode_publisher(payload)
-    if _compact(subject) != _compact(expected_subject) or thumb != expected_thumb:
+    """Publish and resume both use this. BUILD.json is not the signature check.
+
+    The certificate thumbprint is ignored. Artifact Signing issues a new
+    certificate every few days with the same subject.
+    """
+    expected_subject, _thumb = pinned_publisher()
+    subject, _found = authenticode_publisher(payload)
+    if not publisher_pin.same(subject, expected_subject):
         raise ReleaseError(
             'The Windows installer signature does not match the pinned publisher. The draft was preserved.')
 
