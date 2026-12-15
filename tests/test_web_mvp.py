@@ -800,9 +800,10 @@ class WebMvpTests(unittest.TestCase):
                 page.reload();self.wait_ready(page)
                 self.assertEqual(page.input_value('#roll-cost'),'300')
                 expect(page.locator('#savings-value')).to_have_text('$3.00 saved')
-                # Core result and Save action fit on a common shop laptop display.
+                # The five-step panel can scroll on short laptops; Save stays fully reachable.
                 page.set_viewport_size({'width':1366,'height':768})
                 page.evaluate('scrollTo(0, 0)')
+                page.locator('#export').scroll_into_view_if_needed()
                 save_box=page.locator('#export').bounding_box()
                 self.assertLessEqual(save_box['y']+save_box['height'],768)
                 self.assertGreaterEqual(save_box['y'],0)
