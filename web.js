@@ -779,24 +779,23 @@ function syncFiles() {
   $('files').hidden = !show;
   $('copies-summary').textContent = kits.some(entry => entry.sets !== 1) ? kits.map(entry => entry.sets + '×').join(', ') : '';
   $('start-nesting').disabled = busy || importing || saving || !!presetEditor || !kits.length || !!inputIssue();
-  $('add-files').hidden = !show || !!illustratorHandoff || document.body.dataset.step === 'nest';
   $('stop').hidden = document.body.dataset.step !== 'nest';
   $('improve').hidden = document.body.dataset.step !== 'check' || busy || !current || current.released;
   $('improve').disabled = importing || saving;
   const locked = busy || importing || !!presetEditor || document.body.dataset.step === 'nest';
   $('nesting-effort').disabled = locked || saving || !!current?.released || ['confirm', 'sent'].includes(document.body.dataset.step);
   for (const node of $('files').querySelectorAll('input, button')) node.disabled = locked;
-  const canFill = kits.length > 0 && !illustratorHandoff && !['confirm', 'sent'].includes(document.body.dataset.step);
-  $('sticker-fill').hidden = !canFill || (!!current?.result && !stickers.length && !fillPanelOpened);
-  $('fill-spare-open').hidden = !canFill || !current?.result || !!current?.released || stickers.length > 0 || fillPanelOpened;
+  const canFill = !illustratorHandoff && !['confirm', 'sent'].includes(document.body.dataset.step);
+  $('sticker-fill').hidden = !canFill;
+  $('fill-spare-open').hidden = true;
   $('fill-spare-open').disabled = locked || saving;
-  for (const node of $('sticker-fill').querySelectorAll('input, button')) node.disabled = locked || saving || !!current?.released;
+  for (const node of $('sticker-fill').querySelectorAll('input, button:not(#sticker-picker-close):not(#sticker-picker-done), select')) node.disabled = !kits.length || locked || saving || !!current?.released;
 }
 
 function renderStickers() {
   const list = $('sticker-files');
   list.replaceChildren();
-  $('sticker-fill-count').textContent = stickers.length ? stickers.length + (stickers.length === 1 ? ' design' : ' designs') : 'Optional';
+  $('sticker-fill-count').textContent = stickers.length ? 'Optional · ' + stickers.length + (stickers.length === 1 ? ' design' : ' designs') : 'Optional';
   for (const entry of stickers) {
     const part = entry.data.parts[0];
     const row = document.createElement('li');
@@ -828,20 +827,14 @@ function renderStickers() {
 
 function showFillResult(state) {
   const summaries = state.result?.fillSummary || [];
-  $('fill-result-list').replaceChildren();
   const request = state.requestJob?.fillJobs || [];
   let total = 0;
   for (const item of summaries) {
     const parts = request.find(fill => fill.source.id === item.id)?.parts || state.job.parts.filter(part => part.sourceJobId === item.id);
     const per = parts.reduce((sum, part) => sum + (part.perSet || 1) * (part.sourcePieceCount || 1), 0) || 1;
-    const added = item.sets * per, left = (item.maxSets - item.sets) * per;
-    total += added;
-    const row = document.createElement('li'), name = document.createElement('span'), numbers = document.createElement('span');
-    name.textContent = item.name; numbers.textContent = item.reason ? 'Not added: ' + item.reason : `${added.toLocaleString()} added · ${left.toLocaleString()} remaining`;
-    row.append(name, numbers); $('fill-result-list').append(row);
+    total += item.sets * per;
   }
-  $('fill-result-heading').textContent = total ? `+${total.toLocaleString()} extra ${total === 1 ? 'sticker' : 'stickers'}` : 'No extra stickers fitted';
-  $('fill-result-note').textContent = 'Limits apply to this run. Unfilled stickers are not included.';
+  $('fill-result-heading').textContent = `+${total.toLocaleString()} ${total === 1 ? 'sticker' : 'stickers'} added`;
 }
 
 function stickerMixMessage(message) { $('sticker-mix-status').textContent = message; }
@@ -880,7 +873,7 @@ async function useStickerMix(ident, automatic = false) {
     $('sticker-mix-auto').checked = response.mix.automatic;
     $('sticker-mix-select').value = response.mix.id;
     current = null;
-    fillPanelOpened = true; $('sticker-fill').open = true;
+    fillPanelOpened = true;
     renderStickers();
     stickerMixMessage(`${response.mix.name} ready.`);
   } finally { stickerMixBusy = importing = false; renderActions(); }
@@ -936,7 +929,6 @@ async function importStickers(fileList) {
     $('sticker-mix-material').value = $('material').value;
     stickers.push(...added);
     current = null;
-    $('sticker-fill').open = true;
     renderStickers();
   } finally { importing = false; renderActions(); }
   requestNest(false);
@@ -1037,10 +1029,9 @@ function renderActions() {
   $('sets-dec').disabled = busy || saving || !!presetEditor || confirming;
   $('sets-inc').disabled = busy || saving || !!presetEditor || confirming;
   $('file').disabled = busy || saving || !!presetEditor || confirming;
-  $('more').disabled = busy || saving || !!presetEditor || confirming;
   $('edit-material').disabled = busy || saving || !!presetEditor || !!illustratorHandoff || confirming;
   if (importing) {
-    for (const id of ['material', 'confirm-send', 'start-over', 'nest-width', 'sets', 'sets-dec', 'sets-inc', 'file', 'more', 'edit-material', 'improve', 'export']) $(id).disabled = true;
+    for (const id of ['material', 'confirm-send', 'start-over', 'nest-width', 'sets', 'sets-dec', 'sets-inc', 'file', 'edit-material', 'improve', 'export']) $(id).disabled = true;
     return;
   }
   const badInput = inputIssue();
@@ -1490,7 +1481,7 @@ function showBlocked(message) {
 }
 
 function showResult(state) {
-  if (current?.id !== state.id) { $('sticker-fill').open = false; fillPanelOpened = false; }
+  if (current?.id !== state.id) { $('sticker-picker').close(); fillPanelOpened = false; }
   current = state;
   blockReason = '';
   document.body.dataset.nestWidth = state.result ? String(state.result.width) : '';
@@ -1939,7 +1930,7 @@ function nextKit() {
   $('sticker-mix-skip').checked = false;
   stickerMixMessage('');
   fillPanelOpened = false;
-  $('sticker-fill').open = false;
+  $('sticker-picker').close();
   renderStickers();
   current = null;
   blockReason = '';
@@ -2838,12 +2829,13 @@ function restoreJob(state) {
     matchCutPreset();
   }
   $('generic-cut').value = options.genericCut || '';
+  $('sticker-mix-limit').value = String(job.fillMaxPieces || 100);
   if (job.illustrator) illustratorHandoff = {...job.illustrator, documentId: kits[0].revision};
   activeMaterial = $('material').value;
   renderMaterialButtons();
   renderFiles();
   renderStickers();
-  $('sticker-fill').open = false;
+  $('sticker-picker').close();
   showWidth();
 }
 
@@ -3874,15 +3866,16 @@ document.addEventListener('DOMContentLoaded', () => {
   $('start-over').addEventListener('click', startOver);
   $('start-over-idle').addEventListener('click', startOver);
   $('upload-new-job').addEventListener('click', () => $('file').click());
-  $('more').addEventListener('change', async event => {
-    try { await importFiles(event.target.files); }
-    catch (error) { showImportError(error); }
-    finally { event.target.value = ''; }
-  });
   $('add-stickers').addEventListener('click', () => $('sticker-upload').click());
-  $('sticker-fill').addEventListener('toggle', () => {
-    if ($('sticker-fill').open) refreshStickerMixes().catch(error => stickerMixMessage(error.message));
-  });
+  const openStickerPicker = () => {
+    if ($('sticker-picker-open').disabled) return;
+    if (!$('sticker-picker').open) $('sticker-picker').showModal();
+    refreshStickerMixes().catch(error => stickerMixMessage(error.message));
+  };
+  $('sticker-picker-open').addEventListener('click', openStickerPicker);
+  $('sticker-picker-close').addEventListener('click', () => $('sticker-picker').close());
+  $('sticker-picker-done').addEventListener('click', () => $('sticker-picker').close());
+  dismissOnBackdrop($('sticker-picker'), () => $('sticker-picker').close());
   $('sticker-mix-load').addEventListener('click', () => useStickerMix($('sticker-mix-select').value).catch(error => stickerMixMessage(error.message)));
   $('sticker-mix-save').addEventListener('click', () => saveStickerMix().catch(error => stickerMixMessage(error.message)));
   $('clear-stickers').addEventListener('click', () => {
@@ -3898,8 +3891,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshStickerMixes().then(() => automaticStickerMix()).catch(error => stickerMixMessage(error.message));
   });
   $('fill-spare-open').addEventListener('click', () => {
-    fillPanelOpened = true; syncFiles(); $('sticker-fill').open = true;
-    $('add-stickers').focus();
+    fillPanelOpened = true; syncFiles(); openStickerPicker();
   });
   $('sticker-upload').addEventListener('change', async event => {
     try { await importStickers(event.target.files); }
@@ -3966,7 +3958,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === ' ' && event.target.id === 'export') { event.preventDefault(); return; }
     if (event.key !== 'Enter') return;
-    if (document.querySelector('dialog[open]') || importing || $('guide-review').open || $('feedback-dialog').open || $('folder-picker').open || presetEditor || event.target.closest('input, select, textarea, summary, .help-label, #settings, #settings-open, #mode-switch, #top-actions, #stock, #in-house, #max-output, #nest-savings, #feedback-open, #feedback-dismiss, #nest-complete, #start-nesting, #choose-thru, #choose-kiss, #choose-confirm, #confirm-send, #confirm-back, #materials, #sets-dec, #sets-inc, #sheet-tabs, #files, #add-files, #upload-new-job, #stop, #improve, #update, #setup, #edit-material')) return;
+    if (document.querySelector('dialog[open]') || importing || $('guide-review').open || $('feedback-dialog').open || $('folder-picker').open || presetEditor || event.target.closest('input, select, textarea, summary, .help-label, #settings, #settings-open, #mode-switch, #top-actions, #stock, #in-house, #max-output, #nest-savings, #feedback-open, #feedback-dismiss, #nest-complete, #start-nesting, #choose-thru, #choose-kiss, #choose-confirm, #confirm-send, #confirm-back, #materials, #sets-dec, #sets-inc, #sheet-tabs, #files, #sticker-fill, #upload-new-job, #stop, #improve, #update, #setup, #edit-material')) return;
     if (document.body.dataset.step === 'blocked' || $('gate').classList.contains('problem')) { event.preventDefault(); return; }
     if (busy || saving) return;
     if (document.body.dataset.step === 'sent') { event.preventDefault(); startOver(); return; }
