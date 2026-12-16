@@ -202,15 +202,24 @@ def prepare_groups(page, reader, paths):
             if scores[0][0] >= .67 and (len(scores) == 1 or scores[0][0] > 2*scores[1][0]):
                 owners = {scores[0][1]}; automatic = True
         if len(owners) != 1:
-            if not owners and shape is not None and not shape.is_empty and scores and scores[0][0] < .01:
+            if not owners and shape is not None and not shape.is_empty and scores:
                 orphans.append((ident,shape))
                 continue
             return None
         target = owners.pop(); ids[target].append(ident); enclosures[target].append(shape)
         if automatic:
             inferred[target].append(ident)
-    # Preserve truly separate print-only artwork as its own item, clearly named
-    # as having no cuts. Do not invent trim geometry or attach it to a neighbour.
+    # Unscoped paint may surround a small internal cut or connect otherwise
+    # separate pieces. Keep whole paint objects. When more than one piece owns
+    # connected paint, retain their original arrangement as a compound piece
+    # only if their outer cuts do not overlap. Never guess across crossing cuts.
+    piece_parent = list(range(len(groups)))
+    compound = set()
+    def piece_root(n):
+        while piece_parent[n] != n:
+            piece_parent[n] = piece_parent[piece_parent[n]]
+            n = piece_parent[n]
+        return n
     if orphans:
         tree = STRtree([s for _,s in orphans])
         parent = list(range(len(orphans)))
@@ -224,21 +233,38 @@ def prepare_groups(page, reader, paths):
         components = {}
         for n,member in enumerate(orphans):
             components.setdefault(root(n),[]).append(member)
-        existing = [unary_union(shapes) for shapes in enclosures]
+        existing = [unary_union(shapes + [regions[n]]) for n,shapes in enumerate(enclosures)]
         for members in components.values():
             paint = unary_union([s for _,s in members])
-            connected = [n for n,shape in enumerate(existing) if paint.distance(shape) <= 2*PAD]
-            if len(connected) == 1:
+            connected = sorted({piece_root(n) for n,shape in enumerate(existing) if paint.distance(shape) <= 2*PAD})
+            if len(connected) > 1:
+                for position,a in enumerate(connected):
+                    for b in connected[position+1:]:
+                        if any(closed[i].intersection(closed[j]).area > .001
+                               for i in groups[a] for j in groups[b]):
+                            return None
+                target = connected[0]
+                for other in connected[1:]:
+                    piece_parent[other] = target
+                    groups[target].update(groups[other]); groups[other].clear()
+                    for values in (owned_cuts, ids, enclosures, inferred):
+                        values[target].extend(values[other]); values[other].clear()
+                compound.add(target)
+            if connected:
                 target = connected[0]
                 ids[target].extend(i for i,_ in members)
                 enclosures[target].extend(s for _,s in members)
                 continue
+            # Truly separate artwork stays print-only; no cut is invented.
+            piece_parent.append(len(groups))
             groups.append(set()); owned_cuts.append([])
             ids.append([i for i,_ in members]); enclosures.append([s for _,s in members]); inferred.append([])
     if sorted(i for owned in ids for i in owned) != list(range(len(spans))):
         return None
     pieces = []
     for n,g in enumerate(groups):
+        if piece_root(n) != n:
+            continue
         # Disconnected decoration stays intact with its proven owner. Reserve
         # extra blank space if needed; never crop or enlarge the printed object.
         footprint = unary_union(enclosures[n] + [nesting_boundary(p) for p in owned_cuts[n] if p.get('boundary',p['closed'])]).buffer(PAD)
@@ -258,5 +284,7 @@ def prepare_groups(page, reader, paths):
                      clipCommands=[('m',list(envelope.exterior.coords[0]))]+
                                   [('l',list(p)) for p in envelope.exterior.coords[1:]]+[('h',[])])
         piece['cutCounts'] = counts(piece)
+        if n in compound:
+            piece.update(preservedArtworkGroup=True, sourcePieceCount=len(g))
         pieces.append(piece)
     return pieces
