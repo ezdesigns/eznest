@@ -519,6 +519,14 @@ class OfflineAcceptanceTests(unittest.TestCase):
         workflow=(root/'.github/workflows/auto-release.yml').read_text(encoding="utf-8")
         validate=workflow.split('  validate:',1)[1].split('  plan:',1)[0]
         self.assertNotIn('secrets.',validate)
+        source_browser = workflow.split('  source-browser:', 1)[1].split('  plan:', 1)[0]
+        self.assertIn('runs-on: macos-26-intel', source_browser)
+        self.assertIn('architecture: x64', source_browser)
+        self.assertIn('python -m unittest discover -s tests -p test_macos_svg_flow.py', source_browser)
+        mac_release = workflow.split('  macos:', 1)[1].split('  publish:', 1)[0]
+        self.assertIn('runs-on: macos-26\n', mac_release)
+        self.assertIn('architecture: arm64', mac_release)
+        self.assertIn('python tests/test_published_macos.py Offline', mac_release)
         self.assertIn("github.event_name == 'workflow_run'",workflow)
         self.assertIn('needs: [plan, windows, macos]',workflow)
         self.assertEqual(workflow.count('contents: write'), 2)
