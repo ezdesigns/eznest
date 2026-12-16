@@ -928,7 +928,7 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
         if prepared:
             for piece_number,piece in enumerate(prepared,1):
                 name = f'Page {i+1} · print-only artwork {piece_number} (no cuts)' if piece.get('printOnly') else f'Page {i+1} · piece {piece_number}'
-                if piece.get('preservedPageGroup'):
+                if piece.get('preservedPageGroup') or piece.get('preservedArtworkGroup'):
                     name = f'Page {i+1} · kept together'
                 piece.update(id='pdf-'+str(len(pieces)+1),name=name)
                 pieces.append(piece)
@@ -1360,7 +1360,7 @@ def import_to_store(raw, folder, bleed_mm=0, cut_spot='CutContour', cut_mapping=
         preview_parts.append({'id':piece['id'],'name':piece['name'],'points':piece['points'],'quantity':1,
                               'documentId':ident,'pdfPieceId':piece['id'],'sourcePieceCount':piece.get('sourcePieceCount',1),'cutCounts':piece['cutCounts'],'cutRefs':unknown,'previewCuts':preview_cuts,'preview':'data:image/png;base64,'+base64.b64encode(buffer.getvalue()).decode(), 'previewWidth':w,'previewHeight':h,
                               'preparationNotes':(['Print-only artwork: no cut lines'] if piece.get('printOnly') else [])+
-                              (['Kept together to preserve artwork; may use more material'] if piece.get('preservedPageGroup') else [])+
+                              (['Kept together to preserve artwork; may use more material'] if piece.get('preservedPageGroup') or piece.get('preservedArtworkGroup') else [])+
                               (['Small or crossing cut retained unchanged; check before cutting'] if any(c.get('irregularCut') for c in piece['cutPaths']) else [])+
                               (['Check automatically matched artwork'] if piece.get('automaticArtworkMatches') else [])+
                               (['Check crossing source cuts: both outlines retained'] if piece.get('retainedCrossingCuts') else [])})

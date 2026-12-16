@@ -103,6 +103,51 @@ class AutomaticPrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(ValueError,'overlap'):
             import_to_store(raw,folder,preserve=True,cut_mapping=defaults())
 
+    def test_shared_artwork_keeps_nonoverlapping_cuts_together_without_changing_them(self):
+        raw=fixture('q 10 10 100 90 re W n 1 0 0 rg 0 0 120 120 re f Q '
+                    'q 130 10 100 90 re W n 0 0 1 rg 120 0 120 120 re f Q '
+                    '0 1 0 rg 60 40 120 30 re f '
+                    '/Contour CS 1 SCN 20 20 80 70 re S 140 20 80 70 re S',named=True)
+        with tempfile.TemporaryDirectory() as folder:
+            parsed=import_to_store(raw,folder,preserve=True,cut_mapping=defaults())
+            self.assertEqual(len(parsed['parts']),1)
+            part=parsed['parts'][0]
+            self.assertEqual(part['sourcePieceCount'],2)
+            self.assertIn('kept together',part['name'])
+            self.assertTrue(any('Kept together' in n for n in part['preparationNotes']))
+            job=document_job(parsed);docs=load_documents(job,folder)
+            clean,meta=docs[parsed['documentId']]
+            piece=meta['pieces'][0]
+            self.assertEqual(piece['sourceObjectIds'],[0,1,2])
+            self.assertEqual(piece['cutCounts']['thru'],2)
+            output=export_pdf(job,{'width':100,'usedLength':50,'placements':[
+                {'id':job['parts'][0]['id'],'x':2,'y':2,'rotation':0}]},docs,cut_mapping=defaults())
+            _,nested=read_document(output,cut_mapping=defaults(),prepare=True)
+            cuts=[c for p in nested['pieces'] for c in p['cutPaths']]
+            self.assertEqual(len(cuts),2)
+            self.assertEqual([c['sourceSpot'] for c in cuts],['CutContour_Thru-cut']*2)
+            original=piece['cutPaths']
+            for before,after in zip(original,cuts):
+                # Translation may change; dimensions and relative cut positions may not.
+                bx,by=original[0]['pdfPoints'][0];ax,ay=cuts[0]['pdfPoints'][0]
+                for (x,y),(u,v) in zip(before['pdfPoints'],after['pdfPoints']):
+                    self.assertAlmostEqual(x-bx,u-ax,places=4)
+                    self.assertAlmostEqual(y-by,v-ay,places=4)
+
+    def test_complete_artwork_around_small_internal_cut_is_retained(self):
+        raw=fixture('0 1 0 rg 10 10 100 90 re f '
+                    'q 150 10 100 90 re W n 0 0 1 rg 140 0 120 120 re f Q '
+                    '/Contour CS 1 SCN 50 50 4 4 re S 160 20 80 70 re S',named=True)
+        with tempfile.TemporaryDirectory() as folder:
+            parsed=import_to_store(raw,folder,preserve=True,cut_mapping=defaults())
+            self.assertEqual(len(parsed['parts']),2)
+            meta=json.loads((Path(folder)/(parsed['documentId']+'.json')).read_text())
+            piece=meta['pieces'][0]
+            self.assertEqual(piece['sourceObjectIds'],[0])
+            self.assertLess(piece['bounds'][0],10)
+            self.assertGreater(piece['bounds'][2],110)
+            self.assertEqual(piece['cutCounts']['thru'],1)
+
     def test_move_close_only_paint_is_retained_with_no_invented_footprint(self):
         raw=fixture('q 10 10 100 90 re W n 1 0 0 rg 0 0 120 120 re f Q '
                     'q 250 250 m h f Q /Contour CS 1 SCN 20 20 80 70 re S',named=True)

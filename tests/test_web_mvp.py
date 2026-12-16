@@ -1176,7 +1176,7 @@ class WebMvpTests(unittest.TestCase):
                 super().finish()
 
         self.connections = TestHandler.connections
-        self.service = server.ThreadingHTTPServer(('127.0.0.1', 0), TestHandler)
+        self.service = server.LocalServer(('127.0.0.1', 0), TestHandler)
         # Join request handlers before removing their SQLite-backed temporary data.
         self.service.daemon_threads = False
         server.PORT = self.service.server_port

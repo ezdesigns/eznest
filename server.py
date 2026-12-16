@@ -1629,6 +1629,9 @@ def pick_folder(description):
 
 
 class LocalServer(ThreadingHTTPServer):
+    # Browsers load many assets together, and several designers can reconnect
+    # after an update. Python 3.12's five-slot default drops those bursts.
+    request_queue_size = 128
     # POSIX needs SO_REUSEADDR to restart while accepted sockets are in
     # TIME_WAIT. This does not enable SO_REUSEPORT or a second live listener.
     # Windows retains exclusive ownership instead of its weaker reuse flag.
