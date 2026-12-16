@@ -13,6 +13,19 @@ from unittest.mock import patch
 
 
 class ServerTests(unittest.TestCase):
+    def test_local_server_queues_browser_asset_burst_before_accepting(self):
+        # Hold accept processing deliberately, as a busy host may do briefly.
+        # The old five-connection backlog fails this actual socket check.
+        with server.LocalServer(('127.0.0.1', 0), server.Handler) as service:
+            clients = []
+            try:
+                for _ in range(24):
+                    clients.append(socket.create_connection(service.server_address, timeout=2))
+                self.assertEqual(len(clients), 24)
+            finally:
+                for client in clients:
+                    client.close()
+
     def test_one_app_entry_preserves_legacy_handoff_queries_and_host_validation(self):
         from http.client import HTTPConnection
         old_port = server.PORT
