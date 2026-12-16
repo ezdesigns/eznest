@@ -1,5 +1,6 @@
 """Actual fresh-browser acceptance helper against a scratch source server, never installed proof."""
 import json
+import faulthandler
 import os
 from pathlib import Path
 import time
@@ -46,6 +47,8 @@ class FreshMacSvgFlowTests(unittest.TestCase):
     url = web_fixture.WebMvpTests.url
 
     def test_unpaired_fresh_material_svg_flow_uses_real_controls(self):
+        faulthandler.dump_traceback_later(120, repeat=True)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
         original_get = web_fixture.server.Handler.do_GET
         def delayed_session(handler):
             # A slow bootstrap makes the real Skip/reload transition observable.
