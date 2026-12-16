@@ -16,7 +16,9 @@ jobs:
   windows:
     name: Windows / Python 3.12 / Node 24
     runs-on: windows-latest
-    timeout-minutes: 35
+    # A full green run is about 25 minutes. A slow runner was cancelled at 35
+    # while the tests were still going, so the cap sits above that.
+    timeout-minutes: 50
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -79,74 +81,3 @@ jobs:
       - name: Test the administrator update helper without system changes
         shell: pwsh
         run: pwsh -NoProfile -File tests/test_update_helper.ps1
-
-  # Temporary proof that the shop-page listener fix stays green under the
-  # same Windows load. Remove these repeats once that run is recorded.
-  windows-proof:
-    name: Windows proof ${{ matrix.run }}
-    runs-on: windows-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [2, 3]
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-          architecture: x64
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Install engine dependencies
-        run: python -m pip install -r requirements.txt
-      - name: Install the web page test browser driver
-        run: python -m pip install playwright
-      - name: Test Python engine and API
-        run: python -m unittest discover -f -s tests -p "test_*.py"
-      - name: Check interface syntax
-        run: |
-          node --check startup.js
-          node --check queue-app.js
-          node --check production-features.js
-          node --check layout-comparison.js
-          node --check cut-mapping.js
-          node --check web.js
-          node --check browser-crypto.js
-          node --check shop-team.js
-          node --check tester-results.js
-      - name: Test savings and feedback privacy
-        run: node tests/test_tester_results.cjs
-      - name: Test queue and physical units
-        run: |
-          node tests/test_queue.cjs
-          node tests/test_browser_crypto.cjs
-      - name: Test shop profiles
-        run: node tests/test_shop_profiles.cjs
-      - name: Test cut mappings and profile sharing
-        run: node tests/test_cut_mapping.cjs
-      - name: Test production-file queue and presets
-        run: |
-          node tests/test_production_features.cjs
-          node tests/test_local_evidence.cjs
-          node tests/test_layout_comparison.cjs
-      - name: Test legacy boundary policy
-        run: node tests/test_boundaries.cjs
-      - name: Test Illustrator pilot bridge
-        run: node tests/test_illustrator_bridge.cjs
-      - name: Test the shop install and uninstall scripts
-        shell: pwsh
-        run: pwsh -NoProfile -File tests/test_shop_scripts.ps1
-      - name: Test the administrator update helper without system changes
-        shell: pwsh
-        run: pwsh -NoProfile -File tests/test_update_helper.ps1
-
