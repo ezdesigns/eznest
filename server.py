@@ -774,9 +774,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {'error':'Batch not found'})
             if path.startswith('/api/print/'):
                 with ZipFile(source) as archive:
-                    if 'artwork.pdf' not in archive.namelist():
-                        return self.send(409, {'error':'Save the complete pack for a multi-sheet or SVG layout.'})
-                    return self.send(200, archive.read('artwork.pdf'), 'application/pdf', 'Print.pdf')
+                    content = archive.read('artwork.pdf') if 'artwork.pdf' in archive.namelist() else None
+                # Release the Windows file handle before the client receives the response.
+                if content is None:
+                    return self.send(409, {'error':'Save the complete pack for a multi-sheet or SVG layout.'})
+                return self.send(200, content, 'application/pdf', 'Print.pdf')
             return self.send(200, source.read_bytes(), 'application/zip', 'EZ-Nest-Batch-'+ident[:8]+'.zip')
         if path == '/api/work/draft':
             with job_lock():

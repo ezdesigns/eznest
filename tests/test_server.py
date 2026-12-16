@@ -134,6 +134,44 @@ class ServerTests(unittest.TestCase):
             service.shutdown();service.server_close();thread.join()
             server.STATE.clear();server.STATE.update(original);server.PORT=old_port;server.WORK=old_work
 
+    def test_print_response_releases_archive_before_sending(self):
+        from zipfile import ZipFile
+        ident = 'c' * 32
+        source = server.WORK / 'batches' / (ident + '.zip')
+        source.parent.mkdir()
+        opened = []
+
+        def open_archive(path):
+            archive = ZipFile(path)
+            opened.append(archive)
+            return archive
+
+        handler = server.Handler.__new__(server.Handler)
+        handler.allowed = lambda: True
+        handler.route_path = lambda: '/api/print/' + ident
+        handler.loopback_client = lambda: True
+
+        for contains_pdf in (True, False):
+            with self.subTest(contains_pdf=contains_pdf):
+                with ZipFile(source, 'w') as archive:
+                    archive.writestr('artwork.pdf' if contains_pdf else 'sheet-1.pdf', b'%PDF-frozen-test')
+                opened.clear()
+                sent = []
+
+                def send(status, data, *args, **kwargs):
+                    self.assertEqual(len(opened), 1)
+                    self.assertIsNone(opened[0].fp, 'The ZIP must be closed before response bytes reach the client.')
+                    sent.append((status, data, args))
+
+                handler.send = send
+                with patch.object(server, 'ZipFile', side_effect=open_archive):
+                    handler._get()
+                if contains_pdf:
+                    self.assertEqual(sent, [(200, b'%PDF-frozen-test', ('application/pdf', 'Print.pdf'))])
+                else:
+                    self.assertEqual(sent[0][0], 409)
+                    self.assertIn('complete pack', sent[0][1]['error'])
+
     def test_one_connection_returns_the_stylesheet_and_a_script(self):
         old_port = server.PORT
         service = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
