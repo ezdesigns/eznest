@@ -138,6 +138,9 @@ class LinkBrowserTests(unittest.TestCase):
                 context.route('https://output.jeezlabs.io/**', lambda route: route.fulfill(body='Simulated OUTPUT account'))
                 page = context.new_page()
                 page.goto(self.fixture.url() + '/web')
+                # Navigation alone does not prove asynchronous app startup is
+                # finished. Exercise connection states on the ready page.
+                page.locator('body[data-ready="1"]').wait_for()
                 for state in ['connected', 'stale']:
                     page.evaluate("state => renderOutputLink({state, secondsSinceCheckIn:0, canPair:true}, true)", state)
                     with context.expect_page() as popup:
