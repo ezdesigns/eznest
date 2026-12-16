@@ -41,6 +41,10 @@ def svg_file_flow(api, root, *, browser_channel='chrome'):
             print('SVG_STAGE: browser-start', flush=True)
             browser = playwright.chromium.launch(channel=browser_channel, headless=True, env=browser_env)
             try:
+                diagnostics = browser.new_browser_cdp_session()
+                diagnostics.on('Browser.downloadProgress', lambda event: print(
+                    'SVG_DOWNLOAD:', event.get('state'), event.get('receivedBytes'),
+                    event.get('totalBytes'), flush=True))
                 context = browser.new_context(viewport={'width':1280,'height':900},
                                               accept_downloads=True, service_workers='block')
                 context.route('**/*', lambda route: route.continue_()

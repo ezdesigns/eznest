@@ -522,8 +522,8 @@ class OfflineAcceptanceTests(unittest.TestCase):
         source_browser = workflow.split('  source-browser:', 1)[1].split('  plan:', 1)[0]
         self.assertIn('runs-on: macos-26-intel', source_browser)
         self.assertIn('architecture: x64', source_browser)
-        self.assertIn('python -m playwright install chromium', source_browser)
-        self.assertIn('EZ_NEST_TEST_BROWSER_CHANNEL: chromium', source_browser)
+        self.assertIn('python -m playwright install --only-shell chromium', source_browser)
+        self.assertIn("EZ_NEST_TEST_BROWSER_CHANNEL: ''", source_browser)
         self.assertIn('python -m unittest discover -s tests -p test_macos_svg_flow.py', source_browser)
         mac_release = workflow.split('  macos:', 1)[1].split('  publish:', 1)[0]
         self.assertIn('runs-on: macos-26\n', mac_release)
