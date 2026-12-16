@@ -16,7 +16,9 @@ jobs:
   windows:
     name: Windows / Python 3.12 / Node 24
     runs-on: windows-latest
-    timeout-minutes: 35
+    # A full green run is about 25 minutes. A slow runner was cancelled at 35
+    # while the tests were still going, so the cap sits above that.
+    timeout-minutes: 50
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -79,4 +81,3 @@ jobs:
       - name: Test the administrator update helper without system changes
         shell: pwsh
         run: pwsh -NoProfile -File tests/test_update_helper.ps1
-

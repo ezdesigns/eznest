@@ -1149,7 +1149,12 @@ class WebMvpTests(unittest.TestCase):
                 super().finish()
 
         self.connections = TestHandler.connections
-        self.service = server.ThreadingHTTPServer(('127.0.0.1', 0), TestHandler)
+        # The shop listener, not a raw threaded server. On Windows a port-0
+        # socket without exclusive ownership can be taken by an outbound
+        # connection, and the browser then reports connection refused for the
+        # scripts that boot the page. The larger queue also holds a full
+        # page of stylesheets and scripts instead of resetting the overflow.
+        self.service = server.LocalServer(('127.0.0.1', 0), TestHandler)
         # Join request handlers before removing their SQLite-backed temporary data.
         self.service.daemon_threads = False
         server.PORT = self.service.server_port
