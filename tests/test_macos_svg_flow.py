@@ -61,7 +61,8 @@ class FreshMacSvgFlowTests(unittest.TestCase):
             api = SourceAPI(self.url())
             self.assertFalse(api.request('/api/session')[1]['shopIdentity']['created'])
             self.assertEqual(api.request('/api/materials')[1]['materials'], [])
-            exported = svg.svg_file_flow(api, Path(self.tmp.name))
+            exported = svg.svg_file_flow(api, Path(self.tmp.name),
+                                         browser_channel=os.environ.get('EZ_NEST_TEST_BROWSER_CHANNEL', 'chrome'))
             self.assertFalse(api.request('/api/session')[1]['shopIdentity']['created'])
             stock = api.request('/api/materials')[1]['materials']
             self.assertEqual(len(stock), 1)

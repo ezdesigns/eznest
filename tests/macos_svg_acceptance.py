@@ -24,7 +24,7 @@ def local_browser_url(url):
             and parsed.hostname == '127.0.0.1' and parsed.username is None and parsed.password is None)
 
 
-def svg_file_flow(api, root):
+def svg_file_flow(api, root, *, browser_channel='chrome'):
     from playwright.sync_api import expect, sync_playwright
 
     source = root / 'eznest-synthetic.svg'
@@ -39,7 +39,7 @@ def svg_file_flow(api, root):
     try:
         with sync_playwright() as playwright:
             print('SVG_STAGE: browser-start', flush=True)
-            browser = playwright.chromium.launch(channel='chrome', headless=True, env=browser_env)
+            browser = playwright.chromium.launch(channel=browser_channel, headless=True, env=browser_env)
             try:
                 context = browser.new_context(viewport={'width':1280,'height':900},
                                               accept_downloads=True, service_workers='block')
