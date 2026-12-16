@@ -230,6 +230,18 @@ def preserve_artwork(clean, meta):
                 cores = list(combined.geoms) if combined.geom_type == 'MultiPolygon' else [combined]
                 cores = [g for g in cores if g.geom_type == 'Polygon']
                 guarded = [Polygon(g.exterior).buffer(PAD) for g in cores]
+                # Filled templates can have less empty space between stickers
+                # than two extra antialias guards. Keep the complete protected
+                # paint core (including its first PAD) and only spend empty
+                # space on the second guard. Connected paint remains grouped.
+                if source and all(p.get('filledOutline') for p in source):
+                    surfaces = [Polygon(g.exterior) for g in cores]
+                    neighbors = STRtree(surfaces)
+                    for i, surface in enumerate(surfaces):
+                        clearance = min((surface.distance(surfaces[j]) for j in neighbors.query(guarded[i])
+                                         if j != i), default=math.inf)
+                        if .1 < clearance <= PAD:
+                            guarded[i] = surface.buffer(clearance * .45)
                 combined = unary_union(guarded)
                 groups = list(combined.geoms) if combined.geom_type == 'MultiPolygon' else [combined]
                 envelopes = [Polygon(g.exterior) for g in groups if g.geom_type == 'Polygon']

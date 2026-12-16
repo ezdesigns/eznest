@@ -2490,7 +2490,11 @@ async function saveSettings() {
 function reviewCutOutlines(file, review) {
   const dialog = $('cut-review'), pages = $('cut-review-pages'), choice = $('cut-review-operation');
   $('cut-review-file').textContent = file.name;
-  $('cut-review-summary').textContent = review.count.toLocaleString() + ' closed outlines have no cut name. Check the highlighted lines, then choose how they should cut.';
+  $('cut-review-summary').textContent = review.filledCount
+    ? review.filledCount === review.count
+      ? 'Found ' + review.count.toLocaleString() + ' sticker outlines on the cut layer. Check the edges, then choose how to cut them.'
+      : review.count.toLocaleString() + ' outlines, including ' + review.filledCount.toLocaleString() + ' from filled shapes on the cut layer. Check the edges and choose how to cut them.'
+    : review.count.toLocaleString() + ' closed outlines have no cut name. Check the highlighted lines, then choose how they should cut.';
   choice.value = ''; $('cut-review-accept').disabled = true;
   pages.replaceChildren();
   for (const preview of review.pages) {
