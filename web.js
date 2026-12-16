@@ -171,7 +171,8 @@ function installSettingsHelp() {
     'staging-folder': ['Extra copy folder', 'Choose where the extra copy is saved. This does not replace the main destination.'],
     'onyx-pc': ['This PC runs ONYX', 'Changes the suggested output folder for this PC. It does not install ONYX or move your files.'],
     'lan': ['Other computers can connect', 'Shows whether this app was started with --lan. The box is disabled because the startup task controls it. A saved setting cannot open the shop network. The installer applies Shop network only on a fresh install. Change it later by running install-shop.ps1 again with -Lan 1 or -Lan 0 and -StartAtBoot 1, then restart.'],
-    'updates': ['Look for app updates', 'Check for new releases. Nothing installs until you choose to update on the host PC. Your shop inventory and settings stay here.'],
+    'updates': ['Look for app updates', 'Check for a signed release. Nothing installs until you choose Update on this PC, and that waits until the current job is finished. Inventory and settings stay here.'],
+    'share-nest-count': ['Public nest count', 'Sends the number of finished layouts and a random installation ID. No files or customer details. Uncheck to keep that count on this PC.'],
     'test-channel': ['Include test versions', 'When update checks are enabled, also show releases still being tested. Leave off for normal shop use.'],
     'allow-undo': ['Undo send', 'Lets you remove a sent pack while it is still in the output folder. This cannot stop a job that ONYX has already picked up.'],
     'preset-name': ['Material name', 'The name on the material button. Save separate materials when rolls need different widths or spacing.'],
@@ -2292,6 +2293,9 @@ function applyShop(shop) {
   $('onyx-pc').checked = shop.onyxPc === true;
   $('lan').checked = shop.runningLan === true;
   $('updates').checked = !!(shop && shop.updates === true);
+  if ($('share-nest-count')) $('share-nest-count').checked = !shop || shop.shareNestCount !== false;
+  const feedbackMail = $('feedback-email');
+  if (feedbackMail && shop && shop.supportEmail) feedbackMail.href = 'mailto:' + shop.supportEmail;
   showOutputService(shop);
   $('update').hidden = !$('updates').checked;
   $('test-channel').checked = shop.channel === 'test';
@@ -2407,6 +2411,7 @@ function shopPayload(extra) {
     lan: $('lan').checked,
     onyxPc: $('onyx-pc').checked,
     updates: $('updates').checked,
+    shareNestCount: $('share-nest-count') ? $('share-nest-count').checked : true,
     channel: $('test-channel').checked ? 'test' : 'stable',
     outputNetwork: $('output-network').checked,
     shareStockSummary: STOCK_SHARE_ENDPOINT_READY && $('share-stock-summary') ? $('share-stock-summary').checked : false,
@@ -3731,6 +3736,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('onyx-pc').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
   // The checkbox is saved in shop.json. The host reads that flag. It stays off until saved.
   $('updates').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
+  if ($('share-nest-count')) $('share-nest-count').addEventListener('change', () => { saveDeploy().catch(error => status(error.message, true)); });
   if ($('output-url')) $('output-url').addEventListener('change', () => {
     if (outputUrlField() === null) {
       status('OUTPUT address must be an https URL with no path or password.', true);
@@ -3934,7 +3940,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('feedback-send').addEventListener('click', () => {
     const url = new URL($('report').href);
-    url.searchParams.delete('template'); url.searchParams.set('title', 'Tester feedback'); url.searchParams.set('body', feedbackText());
+    url.searchParams.delete('template'); url.searchParams.set('title', 'Ez Nest feedback'); url.searchParams.set('body', feedbackText());
     window.open(url.toString(), '_blank', 'noopener,noreferrer');
   });
   $('nesting-effort').addEventListener('change', () => {

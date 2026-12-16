@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 or rc.12 keep the previous notice until they install this fix.
+- New Windows installs check for updates. A notice appears only when the pinned key accepts the release manifest. Choosing Update waits until the current job is finished or discarded, then asks before installing. A saved opt-out and `EZ_NEST_UPDATES=0` stay off. Copies that already saved updates off stay off.
+- The first screen says what leaves the PC. The public nest count can be turned off there or in Settings. Feedback can also be emailed. The address in the app is a placeholder until it is replaced. Report a problem opens the bug report form.
 
 ## 1.0.0-rc.12
 

@@ -42,7 +42,7 @@ from output_folder import OutputFolder, stage_pack
 from nesting import validate_request
 from shop_profiles import validate_profile, inspect_output
 from app_info import VERSION
-from shop_deploy import OUTPUT_NOTE, WARNING, approve_source_root, default_hot_folder, host_name, issues_url, lan_addresses, load_shop, output_network_status, output_status, peek_latest, pull_latest, save_shop, shop_name_allowed, updates_allowed, EZ_PRESET
+from shop_deploy import OUTPUT_NOTE, WARNING, approve_source_root, default_hot_folder, host_name, issues_url, lan_addresses, load_shop, output_network_status, output_status, peek_latest, pull_latest, save_shop, shop_name_allowed, support_email, updates_allowed, EZ_PRESET
 
 ROOT = Path(__file__).resolve().parent
 _STATIC_CACHE = {}
@@ -230,6 +230,8 @@ def shop_status():
         'hotFolder': saved['hotFolder'],
         'preset': EZ_PRESET,
         'issuesUrl': issues_url(WORK),
+        'supportEmail': support_email(),
+        'shareNestCount': saved['shareNestCount'],
         'runningLan': running,
         'restart': saved['lan'] != running,
         'lanWaiting': os.environ.get('EZ_NEST_LAN_WAITING') == 'pin' and not running,
@@ -1303,7 +1305,7 @@ class Handler(BaseHTTPRequestHandler):
                 fields = {}
                 if data.get('shareStockSummary') is True and not output_remote.READY:
                     return self.send(403, {'error': 'Stock summaries cannot be shared until OUTPUT can receive them.'})
-                for key in ('channel', 'outputNetwork', 'setupComplete', 'setupDismissed', 'printer', 'units', 'thru', 'kiss', 'hotFolder', 'outputUrl', 'shareStockSummary', 'showRollNames'):
+                for key in ('channel', 'outputNetwork', 'setupComplete', 'setupDismissed', 'printer', 'units', 'thru', 'kiss', 'hotFolder', 'outputUrl', 'shareStockSummary', 'showRollNames', 'shareNestCount'):
                     if key in data:
                         fields[key] = data.get(key)
                 before = current

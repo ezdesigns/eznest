@@ -24,12 +24,12 @@ Current release version and channel are tracked in [version.json](version.json).
 
 One Windows PC runs Ez Nest. The other computers only open a browser. The shop PC does not need Python or Git.
 
-1. Download `eznest-setup.exe` from the GitHub release, or from the Windows installer artifact if you are testing a build that is not released yet. Code â†’ Download ZIP is source, not the app.
+1. Download `eznest-setup.exe` from the GitHub release, or from the Windows installer artifact if you are testing a build that is not released yet. Code → Download ZIP is source, not the app.
 2. If `eznest-setup.exe.sha256` is beside it, compare that checksum with the file before you run it.
 3. Close any older Ez Nest, including a build still using port 8765. `Stop EZ Nest.cmd` in the old folder does that.
 4. Run `eznest-setup.exe`. It installs to `C:\Program Files\eznest`. On the tasks page, **Desktop shortcut** starts checked. Clear it if you do not want the icon. The icon is created only when that task stays selected.
 5. Leave **Start eznest when Windows starts** on if this PC should be ready after a reboot. That task is named `eznest`. It runs as the local user `eznest-svc`, which is not an administrator. The task uses limited rights. The password is random and is not written into the Ez Nest folder.
-6. Leave **Shop network** off unless other PCs on this network will open the page. That choice is applied only on a fresh install. Leave **Check for app updates** unchecked. Update checks stay off until you also start Ez Nest with `EZ_NEST_UPDATES=1` and turn **Check for updates** on in Settings. See [Update](#update).
+6. Leave **Shop network** off unless other PCs on this network will open the page. That choice is applied only on a fresh install. A new install checks for a signed update. Turn that off later in Settings if you do not want it. There is no separate installer task for update checks. See [Update](#update).
 
 The desktop shortcut, when you leave that task selected, opens the browser. The startup task named `eznest` does not. It runs as the local user `eznest-svc`. Closing the browser leaves Ez Nest running. `Stop EZ Nest.cmd` in the install folder stops it.
 
@@ -101,14 +101,9 @@ That screen is the unsigned-beta warning. It is not Ez Nest's own check. When up
 
 **Update** is in Settings, with **What's new** and **Report a problem**.
 
-Background update checks are **off** during beta. Ez Nest does not call GitHub, and does not read an update token, until both of these are true:
+A new Windows install checks for updates. Ez Nest asks GitHub at startup and every six hours. A notice appears only when the signed update manifest checks out and the file matches that manifest. Choosing **Update** does not run while a job is nesting, importing, or waiting to be sent. It waits until that job is finished or you choose **Start over**, then asks before installing. A saved `"updates": false` stays off. `EZ_NEST_UPDATES=0` forces checks off even when Settings is on. Leaving the variable unset does not turn checks on by itself, and it does not turn them off. `--shop-test` forces checks off.
 
-1. Settings → App updates → **Check for updates**. That stores `"updates": true` in `shop.json`.
-2. The process that starts Ez Nest has `EZ_NEST_UPDATES=1`. The default, when the variable is unset, is off (`0`).
-
-The installer task **Check for app updates** only saves the Settings preference. You still set `EZ_NEST_UPDATES=1` for the account that runs Ez Nest, then restart. `--shop-test` forces checks off.
-
-When both are on, Ez Nest looks for a newer release at startup and every six hours. It downloads an installer only when the signed update manifest checks out and the file matches that manifest. For signed Program Files installations, **Install when finished** opens a separate helper and asks for Windows administrator approval. It waits for the current job to be sent or explicitly discarded, then installs and restarts the existing limited `eznest-svc` task. A failed startup restores the previous files. Settings, local activity and hot-folder contents stay in their existing locations.
+For signed Program Files installations, **Install when finished** opens a separate helper and asks for Windows administrator approval. It restarts the existing limited `eznest-svc` task. A failed startup restores the previous files. Settings, local activity and hot-folder contents stay in their existing locations. Copies installed before checks defaulted on keep whatever `shop.json` already says.
 
 Unsigned builds still require a manual installer upgrade. The managed helper requires a signed app and installer from the same certificate, the default data directory/port, and an existing limited startup task. See [update testing and recovery](docs/windows-updates.md).
 
@@ -124,7 +119,9 @@ If an update rolled back, include `helper.log` and leave customer files out of i
 
 ## Privacy and telemetry
 
-Artwork, nests, and stock records stay on the shop host. The local API no longer requires an OUTPUT connection. The home screen does not show a Connect to OUTPUT banner, and nesting does not wait for one. Pair from Settings or the status dot. Browser-approval routes and stock-summary upload stay closed while `output_remote.READY` is false. Nesting does not upload artwork. Activity sharing stays **off** until the host opts in.
+Artwork, nests, and stock records stay on the shop host. The first screen says what leaves the PC. The local API no longer requires an OUTPUT connection. The home screen does not show a Connect to OUTPUT banner, and nesting does not wait for one. Pair from Settings or the status dot. Browser-approval routes and stock-summary upload stay closed while `output_remote.READY` is false. Nesting does not upload artwork. Activity sharing stays **off** until the host opts in.
+
+After a layout is finished, Ez Nest sends a completed-nest count and a random installation ID to `https://output.jeezlabs.io` for the public counter. No files, filenames, customer details, or inventory are included. Uncheck **Send the public nest count** on the first screen or in Settings to keep that count on this PC. `EZ_NEST_COUNTER_UPLOADS=0` also stops it.
 
 A paired host, or `EZ_NEST_OUTPUT_UPLOADS=1` with `EZ_NEST_OUTPUT_TOKEN`, can turn on activity sharing with **Enable sharing** after a current OUTPUT check-in. `EZ_NEST_OUTPUT_UPLOADS=0`, including `--shop-test`, turns delivery off and does not by itself satisfy the connection. **Stop sharing** stops later activity sends. **Disconnect** removes the paired credential. Pair again from Settings or the status dot. Neither deletes records the service already accepted.
 

@@ -2,11 +2,12 @@
 
 ## Employee workflow
 
-1. Background checks are off until Settings has **Check for updates** on and
-   the host was started with `EZ_NEST_UPDATES=1`. Then Settings shows an
-   available version and release notes. Checks run at startup and every six
-   hours. A download is kept only when its signed update manifest checks out
-   and the file matches that manifest. Installation is still a separate click.
+1. A new Windows install checks for updates. Settings can turn that off.
+   `EZ_NEST_UPDATES=0` forces checks off. A saved opt-out stays off. Settings
+   shows an available version and release notes only after the signed manifest
+   checks out. Checks run at startup and every six hours. A download is kept
+   only when its signed update manifest checks out and the file matches that
+   manifest. Installation is still a separate click.
 2. Download the update. The app checks the signed manifest before staging it.
 3. On the server PC, choose **Install when finished** and approve the Windows
    administrator prompt. If the browser does not open the protocol handler, use

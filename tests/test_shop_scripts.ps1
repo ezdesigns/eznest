@@ -49,7 +49,7 @@ function Grant-BatchLogon([string]$Account) { $global:eznestTestCalls.Add("batch
     Assert ([IO.File]::ReadAllText($credential) -eq 'synthetic-test-only') 'Retry must preserve credential bytes.'
     $shop = Get-Content (Join-Path $sandbox 'shop.json') -Raw | ConvertFrom-Json
     Assert (-not $shop.lan -and -not $shop.outputNetwork) 'Network defaults must be off.'
-    Assert ($shop.updates -eq $false) 'Update checks default off.'
+    Assert ($shop.updates -eq $true) 'New shop hosts check for signed updates.'
     $freshBeta = Join-Path $sandbox 'fresh-beta'
     & $installer -DataDir $freshBeta -App (Join-Path $sandbox 'eznest.exe') -StartAtBoot 1 -Updates 1 -ReleaseVersion '1.0.0-rc.11'
     $betaShop = Get-Content (Join-Path $freshBeta 'shop.json') -Raw | ConvertFrom-Json

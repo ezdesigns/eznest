@@ -12,10 +12,11 @@ separate opt-ins. Do not change an existing shop's data directory during an upda
 
 Code changes do not immediately change installed shops. A versioned release must
 pass tests and installer acceptance, then be published. New Windows installs do
-not check for updates until the host opts in. Preview builds follow preview
-releases only after that opt-in; existing saved settings and explicit
-environment opt-outs are preserved. The host can check from Settings → App
-updates. Designers see a notice but cannot install on the host.
+check for a signed update. Preview builds follow preview releases when the
+test channel is on, which is the default for a pre-release version. A saved
+opt-out and `EZ_NEST_UPDATES=0` stay off. Copies that already saved updates
+off stay off. The host installs from Settings → App updates. Designers see a
+notice but cannot install on the host.
 
 The shop does not offer **Download update** for an unsigned preview. A notice
 appears only when `update-manifest.json` verifies with the pinned public key.

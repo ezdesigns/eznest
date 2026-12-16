@@ -14,7 +14,7 @@
 #define MyAppPublisher "EZ Designs"
 
 [Messages]
-FinishedLabel=Setup has finished installing eznest on this computer.%n%nOpen eznest to start nesting. Connecting to OUTPUT is optional: choose Skip for local use. Sharing stays off until you enable it.
+FinishedLabel=Setup has finished installing eznest on this computer.%n%nOpen eznest to start nesting. Print files stay on this PC. Ez Nest checks GitHub for a signed update, and after a layout is finished it can send a nest count and a random ID to the public counter. Turn either off in the app. Connecting to OUTPUT is optional. Sharing stays off until you enable it.
 
 [Setup]
 AppId={{A7E2C1D4-9B55-4E18-8C3A-6F0E2B9D4A11}
@@ -100,9 +100,10 @@ end;
 
 function UpdatesFlag(Param: String): String;
 begin
-  { Only fresh shop setup calls this. Upgrades preserve the saved choice.
-    Update notices stay off until the shop turns them on. }
-  Result := '0';
+  { Only fresh shop setup calls this. An upgrade does not, so a saved opt-out stays.
+    New shops look for a signed update. Installing still waits for a click, and
+    it does not run while a job is in progress. }
+  Result := '1';
 end;
 
 function IsUpgrade: Boolean;

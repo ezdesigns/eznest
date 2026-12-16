@@ -20,8 +20,8 @@ class LaunchUpdateTests(unittest.TestCase):
     def test_fresh_windows_defaults_and_existing_opt_out(self):
         with tempfile.TemporaryDirectory() as folder, patch('shop_deploy.sys.frozen',True,create=True), patch('shop_deploy.sys.platform','win32'), patch.dict(os.environ):
             os.environ.pop('EZ_NEST_UPDATES',None)
-            self.assertFalse(shop_deploy.load_shop(folder)['updates'])
-            self.assertFalse(shop_deploy.updates_allowed(folder))
+            self.assertTrue(shop_deploy.load_shop(folder)['updates'])
+            self.assertTrue(shop_deploy.updates_allowed(folder))
             self.assertEqual(shop_deploy.load_shop(folder)['channel'],'test')
             data=Path(folder)/'shop.json'
             data.write_text(json.dumps({'updates':False,'channel':'stable','printer':'Saved printer'}))

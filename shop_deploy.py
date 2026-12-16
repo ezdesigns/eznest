@@ -178,7 +178,7 @@ def load_shop(directory):
     return {
         'onyxPc': data.get('onyxPc') is True,
         'lan': data.get('lan') is True,
-        'updates': data.get('updates') is True,
+        'updates': data.get('updates') is True if 'updates' in data else fresh_update_checks(),
         'channel': 'test' if data.get('channel', 'test' if getattr(sys, 'frozen', False) and '-' in VERSION else 'stable') == 'test' else 'stable',
         'outputNetwork': data.get('outputNetwork') is True,
         'setupComplete': data.get('setupComplete') is True,
@@ -192,16 +192,24 @@ def load_shop(directory):
         'sourceRoots': _source_roots(data.get('sourceRoots')),
         'shareStockSummary': data.get('shareStockSummary') is True,
         'showRollNames': data.get('showRollNames') is True,
+        # Missing means the public nest count stays on, which is the historical behavior.
+        'shareNestCount': data.get('shareNestCount') is not False,
     }
+
+
+def fresh_update_checks():
+    """A new Windows install looks for signed notices. A source checkout does not."""
+    return bool(getattr(sys, 'frozen', False) and sys.platform == 'win32')
 
 
 def updates_allowed(directory=None):
     """Installed apps follow the Settings checkbox stored in shop.json.
 
-    The checkbox defaults off. Saving it is what turns checks on; the host
-    reads that flag on the next update check. EZ_NEST_UPDATES=0 forces checks
-    off even when the checkbox is on. The environment variable alone does not
-    turn checks on. A notice never installs an update.
+    A new Windows install has checks on until someone saves them off. A saved
+    false stays off, including copies installed before checks defaulted on.
+    EZ_NEST_UPDATES=0 forces checks off even when the checkbox is on. The
+    environment variable alone does not turn checks on. A notice never installs
+    an update, and a notice is shown only after the pinned key accepts the manifest.
     """
     if os.environ.get('EZ_NEST_UPDATES') == '0':
         return False
@@ -293,6 +301,7 @@ def save_shop(directory, onyx_pc, lan, updates=None, **fields):
         'sourceRoots': current['sourceRoots'] if 'sourceRoots' not in fields else _source_roots(fields.get('sourceRoots')),
         'shareStockSummary': current['shareStockSummary'] if 'shareStockSummary' not in fields else fields.get('shareStockSummary') is True,
         'showRollNames': current['showRollNames'] if 'showRollNames' not in fields else fields.get('showRollNames') is True,
+        'shareNestCount': current['shareNestCount'] if 'shareNestCount' not in fields else fields.get('shareNestCount') is not False,
     }
     path = Path(directory) / 'shop.json'
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -497,11 +506,27 @@ def release_api(directory=None):
     return f'https://api.github.com/repos/{github_repo(directory)}/releases?per_page=20'
 
 
+# Not a monitored inbox. Replace this constant before the public launch.
+SUPPORT_EMAIL = 'REPLACE_BEFORE_LAUNCH@example.com'
+
+
+def _email_ok(value):
+    if not isinstance(value, str) or not value or len(value) > 120 or any(char.isspace() for char in value):
+        return False
+    name, separator, domain = value.partition('@')
+    return bool(separator and name and '.' in domain and '/' not in value and '\\' not in value)
+
+
+def support_email():
+    raw = os.environ.get('EZ_NEST_SUPPORT_EMAIL', '').strip() or SUPPORT_EMAIL
+    return raw if _email_ok(raw) else SUPPORT_EMAIL
+
+
 def issues_url(directory=None):
     raw = os.environ.get('EZ_NEST_ISSUES_URL', '').strip() or _data_line(directory, 'issues-url')
     if raw and _https(raw):
         return raw
-    return f'https://github.com/{github_repo(directory)}/issues/new?template=tester-problem.yml'
+    return f'https://github.com/{github_repo(directory)}/issues/new?template=bug_report.yml'
 
 
 def repo_for_release(directory=None):

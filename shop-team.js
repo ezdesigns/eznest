@@ -61,10 +61,28 @@ window.EZNShop = (() => {
   function rememberTour() {
     try { localStorage.setItem('eznest-tour-seen', '1'); } catch {}
   }
-  function endTour() {
+  async function endTour() {
     rememberTour(); touring = false;
-    if (done && session.localPC && !session.shopIdentity?.created) welcome();
-    else finish();
+    const share = document.getElementById('tour-share-count');
+    const next = () => {
+      if (done && session.localPC && !session.shopIdentity?.created) welcome();
+      else finish();
+    };
+    if (share && !share.checked) {
+      try {
+        const shop = await request('/api/shop');
+        await request('/api/shop', {
+          onyxPc: shop.onyxPc === true,
+          lan: shop.lan === true,
+          updates: shop.updates === true,
+          channel: shop.channel === 'test' ? 'test' : 'stable',
+          shareNestCount: false
+        });
+      } catch (error) {
+        message.textContent = (error && error.message) || 'The nest count stays on. You can turn it off in Settings.';
+      }
+    }
+    next();
   }
   function tour() {
     reset('Thanks for downloading'); touring = true; dialog.classList.add('team-walkthrough');
@@ -88,8 +106,17 @@ window.EZNShop = (() => {
     node('span', '🤑', pitchTitle).setAttribute('aria-hidden', 'true');
     node('span', 'Want to earn more?', pitchTitle);
     node('p', 'Check out OUTPUT. Take on more jobs without buying more equipment. You keep the customer. Or get paid to print for other shops.', pitch);
+    const privacy = node('section', '', content);
+    privacy.className = 'team-counter-note';
+    node('p', 'Print files, customer names, and inventory stay on this PC. Update checks, when on, only ask GitHub whether a signed release is newer. After a layout is finished, Ez Nest can send a count and a random ID to the public counter. Connecting to OUTPUT and sharing activity stay off until you choose them.', privacy);
+    const shareLabel = node('label', '', privacy);
+    shareLabel.className = 'check';
+    const shareBox = node('input', '', shareLabel);
+    shareBox.type = 'checkbox';
+    shareBox.id = 'tour-share-count';
+    shareBox.checked = true;
+    shareLabel.append(document.createTextNode(' Send the public nest count'));
     const actions = node('div', '', content); actions.className = 'tour-actions';
-    node('p', 'Ez Nest automatically shares a completed-nest count for the public website total. No files, customer details or inventory are sent.', content).className = 'team-counter-note';
     button('Continue', endTour, actions).id = 'tour-next';
     const link = node('a', 'Use OUTPUT', actions); link.id = 'tour-output-link'; link.href = 'https://output.jeezlabs.io/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
     heading.tabIndex = -1; heading.focus({preventScroll:true}); dialog.scrollTop = 0;
