@@ -33,6 +33,33 @@ def launch_browser(playwright, *, args=()):
 
 
 class WebMvpTests(unittest.TestCase):
+    def test_public_counter_sharing_choice_survives_refresh(self):
+        from playwright.sync_api import sync_playwright, expect
+        with sync_playwright() as playwright:
+            browser, page = self.open_page(playwright)
+            try:
+                page.click('#settings-open')
+                page.locator('#settings-counter summary').click()
+                control = page.locator('#counter-sharing')
+                expect(control).to_be_enabled()
+                expect(control).to_be_checked()
+                control.uncheck()
+                expect(page.locator('#counter-sharing-status')).to_contain_text('local count keeps working')
+                page.reload(); self.wait_ready(page)
+                page.click('#settings-open')
+                page.locator('#settings-counter summary').click()
+                expect(control).to_be_enabled()
+                expect(control).not_to_be_checked()
+                page.set_viewport_size({'width':390, 'height':844})
+                control.scroll_into_view_if_needed()
+                page.screenshot(path=str(SCREENSHOTS / 'counter-sharing-mobile.png'))
+                self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'), 390)
+                control.check()
+                expect(page.locator('#counter-sharing-status')).to_contain_text('local count')
+                self.assertTrue(json.load(urlopen(self.url() + '/api/nest-counter'))['sharingEnabled'])
+            finally:
+                browser.close()
+
     def test_saved_sticker_mix_auto_loads_without_nesting_and_keeps_choices(self):
         from playwright.sync_api import sync_playwright, expect
         with sync_playwright() as playwright:

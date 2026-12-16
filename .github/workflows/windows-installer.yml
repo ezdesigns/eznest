@@ -1,6 +1,6 @@
 name: Windows installer
 
-# CI produces unsigned test installers and never reads publisher credentials.
+# CI produces unsigned test installers. Only protected release jobs use SignPath.
 # Release builds (workflow_call from auto-release, or v* tags) fail unless the installer is signed.
 # version.json is the only version number. build_windows.py passes it to Inno Setup.
 # Release publication is owned by auto-release.yml after both platforms pass.
@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-installer-${{ github.ref }}
@@ -35,6 +36,8 @@ concurrency:
 jobs:
   installer:
     name: Build eznest-setup.exe
+    # CI has no signing credentials. Restrict eznest-release to main and approved v* tags.
+    environment: ${{ (inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')) && 'eznest-release' || 'eznest-ci' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -43,6 +46,20 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+
+      - name: Require approved SignPath configuration
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in @('SIGNPATH_API_TOKEN','SIGNPATH_ORGANIZATION_ID','SIGNPATH_PROJECT_SLUG','SIGNPATH_SIGNING_POLICY_SLUG','EZNEST_SIGNING_PUBLISHER')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Configure $name in the protected release environment before requesting a signed build." }
+          }
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -105,21 +122,94 @@ jobs:
           Write-Output "Inno Setup 6.7.3 verified: $chosen"
           exit 0
 
-      - name: Build the shop installer
+      - name: Build the shop app
+        id: package
         shell: pwsh
         env:
           EZ_NEST_COMMIT: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          SIGN_RELEASE: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          python build_windows.py --out (Join-Path $env:RUNNER_TEMP "eznest-build")
-          $setup = "installer\Output\eznest-setup.exe"
-          $pin = "installer\Output\BUILD.json"
-          if (-not (Test-Path $setup)) { throw "eznest-setup.exe was not produced" }
-          if (-not (Test-Path $pin)) { throw "BUILD.json was not produced" }
-          Get-Item $setup | Select-Object FullName, Length
-          Get-Content $pin
-          $expected = (Get-Content $pin -Raw | ConvertFrom-Json).sha256
-          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-          if ($expected -ne $actual) { throw "BUILD.json sha256 does not match eznest-setup.exe" }
+          $out = Join-Path $env:RUNNER_TEMP 'eznest-build'
+          if ($env:SIGN_RELEASE -eq 'true') {
+            python build_windows.py --out $out --portable-only
+          } else {
+            python build_windows.py --out $out
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          $version = (Get-Content version.json -Raw | ConvertFrom-Json).version
+          "version=$version" | Add-Content $env:GITHUB_OUTPUT
+
+      - name: Upload app for verified-origin signing
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        id: unsigned-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: eznest-app-unsigned
+          path: ${{ runner.temp }}/eznest-build/dist/eznest/eznest.exe
+          if-no-files-found: error
+
+      - name: Sign app with SignPath
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: eznest-app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/eznest-signed-app
+          parameters: |
+            version: ${{ toJSON(steps.package.outputs.version) }}
+
+      - name: Verify signed app and package installer
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          EZ_NEST_COMMIT: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP 'eznest-build/dist/eznest'
+          $signed = Join-Path $env:RUNNER_TEMP 'eznest-signed-app/eznest.exe'
+          & ./installer/verify-signed-file.ps1 -File $signed -Publisher $env:EZNEST_SIGNING_PUBLISHER -WritePublisher (Join-Path $release 'update-publisher.txt')
+          Copy-Item -LiteralPath $signed -Destination (Join-Path $release 'eznest.exe')
+          python -c "import os; from pathlib import Path; import build_windows; build_windows.compile_setup(Path(os.environ['RUNNER_TEMP'])/'eznest-build'/'dist'/'eznest')"
+          if ($LASTEXITCODE -ne 0) { throw 'Signed payload packaging failed.' }
+
+      - name: Upload installer for verified-origin signing
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: eznest-installer-unsigned
+          path: installer/Output/eznest-setup.exe
+          if-no-files-found: error
+
+      - name: Sign installer with SignPath
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: eznest-installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/eznest-signed-installer
+          parameters: |
+            version: ${{ toJSON(steps.package.outputs.version) }}
+
+      - name: Accept only the signed installer
+        if: ${{ inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          EZNEST_SIGNING_PUBLISHER: ${{ vars.EZNEST_SIGNING_PUBLISHER }}
+        run: |
+          $signed = Join-Path $env:RUNNER_TEMP 'eznest-signed-installer/eznest-setup.exe'
+          & ./installer/verify-signed-file.ps1 -File $signed -Publisher $env:EZNEST_SIGNING_PUBLISHER
+          Copy-Item -LiteralPath $signed -Destination 'installer/Output/eznest-setup.exe'
 
       - name: Write the checksum from version.json
         shell: pwsh

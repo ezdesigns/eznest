@@ -774,9 +774,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {'error':'Batch not found'})
             if path.startswith('/api/print/'):
                 with ZipFile(source) as archive:
-                    if 'artwork.pdf' not in archive.namelist():
-                        return self.send(409, {'error':'Save the complete pack for a multi-sheet or SVG layout.'})
-                    return self.send(200, archive.read('artwork.pdf'), 'application/pdf', 'Print.pdf')
+                    content = archive.read('artwork.pdf') if 'artwork.pdf' in archive.namelist() else None
+                # Release the Windows file handle before the client receives the response.
+                if content is None:
+                    return self.send(409, {'error':'Save the complete pack for a multi-sheet or SVG layout.'})
+                return self.send(200, content, 'application/pdf', 'Print.pdf')
             return self.send(200, source.read_bytes(), 'application/zip', 'EZ-Nest-Batch-'+ident[:8]+'.zip')
         if path == '/api/work/draft':
             with job_lock():
@@ -1295,6 +1297,11 @@ class Handler(BaseHTTPRequestHandler):
                 current = load_shop(WORK)
                 save_shop(WORK, data.get('onyxPc') is True, current['lan'], setupComplete=True, **setup)
                 return self.send(200, shop_status())
+            if path == '/api/nest-counter/sharing':
+                if not (self.loopback_client() and self.token_ok()):
+                    return self.send(403, {'error': 'Change count sharing on the shop host PC.'})
+                nest_counter.set_sharing(WORK, data.get('enabled'))
+                return self.send(200, nest_counter.status(WORK))
             if path == '/api/shop':
                 if not self.loopback_client():
                     return self.send(403, {'error': 'Change shop settings on the shop computer.'})

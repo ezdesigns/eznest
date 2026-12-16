@@ -369,7 +369,22 @@ class ShopDeployTests(unittest.TestCase):
         installer = (root / '.github/workflows/windows-installer.yml').read_text(encoding='utf-8')
         tests = (root / '.github/workflows/test.yml').read_text(encoding='utf-8')
         self.assertNotIn('WINDOWS_CERT_BASE64', installer)
-        self.assertNotIn('secrets.', installer)
+        # SignPath's submitter token is available only to protected release steps.
+        # Ordinary PR/manual builds stay in the credential-free CI environment.
+        release_condition = "inputs.require_signed == true || startsWith(github.ref, 'refs/tags/v')"
+        self.assertIn("environment: ${{ (" + release_condition + ") && 'eznest-release' || 'eznest-ci' }}", installer)
+        header, *steps = installer.split('\n      - name: ')
+        self.assertNotIn('secrets.', header)
+        secret_steps = set()
+        for step in steps:
+            if 'secrets.' not in step:
+                continue
+            title = step.splitlines()[0]
+            secret_steps.add(title)
+            self.assertIn('if: ${{ ' + release_condition + ' }}', step)
+            self.assertIn('${{ secrets.SIGNPATH_API_TOKEN }}', step)
+            self.assertNotIn('secrets.', step.replace('${{ secrets.SIGNPATH_API_TOKEN }}', ''))
+        self.assertEqual(secret_steps, {'Require approved SignPath configuration', 'Sign app with SignPath', 'Sign installer with SignPath'})
         self.assertNotIn('contents: write', installer)
         self.assertNotIn('gh release', installer)
         self.assertNotIn('\n  publish:', installer)

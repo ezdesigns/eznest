@@ -89,7 +89,7 @@ window.EZNShop = (() => {
     node('span', 'Want to earn more?', pitchTitle);
     node('p', 'Check out OUTPUT. Take on more jobs without buying more equipment. You keep the customer. Or get paid to print for other shops.', pitch);
     const actions = node('div', '', content); actions.className = 'tour-actions';
-    node('p', 'Ez Nest automatically shares a completed-nest count for the public website total. No files, customer details or inventory are sent.', content).className = 'team-counter-note';
+    node('p', 'Your shop’s nest count stays here. Public count sharing can be turned off in Settings. No files, customer details or inventory are shared.', content).className = 'team-counter-note';
     button('Continue', endTour, actions).id = 'tour-next';
     const link = node('a', 'Use OUTPUT', actions); link.id = 'tour-output-link'; link.href = 'https://output.jeezlabs.io/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
     heading.tabIndex = -1; heading.focus({preventScroll:true}); dialog.scrollTop = 0;

@@ -12,9 +12,61 @@ from unittest.mock import patch
 import nest_counter as counter
 import installer_update
 import server
+import io
 
 
 class CounterTests(unittest.TestCase):
+    def test_saved_opt_out_blocks_reports_without_resetting_local_count(self):
+        counter.record(self.root, 'a' * 32)
+        before = counter.snapshot(self.root)
+        for name in ('jobs.bin', 'inventory.bin', 'members.bin'):
+            (self.root / name).write_bytes(b'preserve me')
+        counter.set_sharing(self.root, False)
+        with patch.dict(os.environ, {'EZ_NEST_COUNTER_UPLOADS': '1', 'EZ_NEST_DEV': '0'}):
+            self.assertFalse(counter.send_once(self.root, send=lambda _: self.fail('opt-out must stop reports')))
+        counter.record(self.root, 'b' * 32)
+        self.assertEqual(counter.snapshot(self.root)['completedNests'], 2)
+        self.assertEqual(counter.snapshot(self.root)['installationId'], before['installationId'])
+        self.assertFalse(counter.sharing_enabled(self.root))
+        for name in ('jobs.bin', 'inventory.bin', 'members.bin'):
+            self.assertEqual((self.root / name).read_bytes(), b'preserve me')
+        counter.set_sharing(self.root, True)
+        self.assertTrue(counter.sharing_enabled(self.root))
+        self.assertEqual(counter.snapshot(self.root)['completedNests'], 2)
+
+    def test_installer_default_and_corrupt_preference_fail_closed(self):
+        with patch.object(counter, 'installation_sharing_default', return_value=False):
+            self.assertFalse(counter.sharing_enabled(self.root))
+            counter.set_sharing(self.root, True)
+            self.assertTrue(counter.sharing_enabled(self.root))
+        (self.root / 'counter-sharing.json').write_text('broken')
+        self.assertFalse(counter.sharing_enabled(self.root))
+        with self.assertRaises(ValueError): counter.set_sharing(self.root, 'false')
+
+    def test_installation_choice_reads_from_frozen_app(self):
+        with patch.object(counter.sys, 'frozen', True, create=True), patch.object(counter.sys, 'executable', str(self.root / 'eznest.exe')):
+            self.assertTrue(counter.installation_sharing_default())
+            (self.root / 'counter-sharing-default').write_text('0')
+            self.assertFalse(counter.installation_sharing_default())
+            (self.root / 'counter-sharing-default').write_text('garbage')
+            self.assertFalse(counter.installation_sharing_default())
+
+    def test_only_authenticated_host_can_change_counter_sharing(self):
+        for host, token, expected in ((False, True, 403), (True, False, 403), (True, True, 200)):
+            body = b'{"enabled":false}'
+            handler = server.Handler.__new__(server.Handler)
+            handler.headers = {'Content-Length': str(len(body))}
+            handler.rfile = io.BytesIO(body)
+            handler.authenticated = lambda: True
+            handler.loopback_client = lambda: host
+            handler.token_ok = lambda: token
+            sent = []
+            handler.send = lambda code, payload: sent.append((code, payload))
+            with patch.object(server, 'WORK', self.root):
+                handler._dispatch_post('/api/nest-counter/sharing', None)
+            self.assertEqual(sent[0][0], expected)
+            self.assertEqual((self.root / 'counter-sharing.json').exists(), expected == 200)
+
     def setUp(self):
         self.environment = patch.dict(os.environ, {'EZ_NEST_COUNTER_UPLOADS': ''})
         self.environment.start()
@@ -67,6 +119,7 @@ class CounterTests(unittest.TestCase):
         (data/'jobs.bin').write_bytes(b'original jobs')
         (data/'inventory.bin').write_bytes(b'original stock')
         counter.record(data, 'a'*32)
+        counter.set_sharing(data, False)
         before = {p.name:p.read_bytes() for p in data.iterdir()}
         installer_update.snapshot_app(app, self.root/'backup')
         payload = self.root/'payload'; payload.mkdir()

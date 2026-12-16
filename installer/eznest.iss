@@ -24,6 +24,7 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppCopyright=Copyright (C) 2026 EZ Designs
 LicenseFile=..\LICENSE
+InfoBeforeFile=privacy.txt
 DefaultDirName={autopf}\eznest
 DefaultGroupName=eznest
 DisableProgramGroupPage=no
@@ -43,6 +44,7 @@ UsePreviousTasks=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "sharecount"; Description: "Share our completed-nest total for the public eznest counter (no artwork or inventory)"; GroupDescription: "Optional reporting; your local count works either way:"; Check: IsFreshInstall
 Name: "startatlogin"; Description: "Start Ez Nest when I sign in to Windows"; GroupDescription: "Automatic startup:"; Check: IsFreshInstall
 Name: "startatboot"; Description: "Start eznest when Windows starts (shared shop host)"; GroupDescription: "Optional shop server; leave off for local use:"; Flags: unchecked
 Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescription: "Shop server:"; Flags: unchecked
@@ -200,6 +202,14 @@ var
 begin
   if (CurStep = ssPostInstall) and IsFreshInstall then
   begin
+    { Installation preference only; existing per-shop choices always win.
+      Maintenance installs never overwrite it or any data directory. }
+    if not FileExists(ExpandConstant('{app}\counter-sharing-default')) then
+    begin
+      if WizardIsTaskSelected('sharecount') then Arguments := '1' else Arguments := '0';
+      if not SaveStringToFile(ExpandConstant('{app}\counter-sharing-default'), Arguments, False) then
+        RaiseException('Could not save the reporting preference. Setup stopped before starting eznest.');
+    end;
     ShopSetupFailed := True;
     RegWriteDWordValue(HKLM, ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'), 'ShopSetupComplete', 0);
     if LocalMode then

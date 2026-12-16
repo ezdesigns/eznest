@@ -49,10 +49,13 @@ startup task running as the limited local `eznest-svc` account. The task's exist
 credentials, triggers and explicit `--lan` arguments are preserved. The helper
 does not create an administrator service or store an account password.
 
-The signing scripts support an explicitly approved release build with
+The protected release workflow supports SignPath; see [setup](signpath-release.md).
+It signs the app and final installer in separate verified-origin requests.
+PR and ordinary manual CI runs never submit signing requests.
+
+The legacy signing scripts support an explicitly approved local release build with
 `WINDOWS_CERT_BASE64` and `WINDOWS_CERT_PASSWORD` supplied by its operator. The
-current GitHub workflow deliberately does not read those credentials: PR, manual,
-and tag CI builds remain unsigned. Before enabling signing in CI, create a
+GitHub workflow does not read those PFX credentials. Before enabling SignPath, configure a
 separate protected release environment with required reviewers, trusted branch
 restrictions, and environment-scoped credentials. Do not store publisher keys as
 repository-wide secrets. No signing material belongs in Git.

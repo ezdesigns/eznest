@@ -24,7 +24,7 @@ def local_browser_url(url):
             and parsed.hostname == '127.0.0.1' and parsed.username is None and parsed.password is None)
 
 
-def svg_file_flow(api, root):
+def svg_file_flow(api, root, *, browser_channel='chrome'):
     from playwright.sync_api import expect, sync_playwright
 
     source = root / 'eznest-synthetic.svg'
@@ -39,8 +39,12 @@ def svg_file_flow(api, root):
     try:
         with sync_playwright() as playwright:
             print('SVG_STAGE: browser-start', flush=True)
-            browser = playwright.chromium.launch(channel='chrome', headless=True, env=browser_env)
+            browser = playwright.chromium.launch(channel=browser_channel, headless=True, env=browser_env)
             try:
+                diagnostics = browser.new_browser_cdp_session()
+                diagnostics.on('Browser.downloadProgress', lambda event: print(
+                    'SVG_DOWNLOAD:', event.get('state'), event.get('receivedBytes'),
+                    event.get('totalBytes'), flush=True))
                 context = browser.new_context(viewport={'width':1280,'height':900},
                                               accept_downloads=True, service_workers='block')
                 context.route('**/*', lambda route: route.continue_()
@@ -101,13 +105,17 @@ def svg_file_flow(api, root):
                 page.click('#export')
                 page.select_option('#save-destination', 'download')
                 page.select_option('#save-format', 'pack')
+                print('SVG_STAGE: download-request', flush=True)
                 with page.expect_download(timeout=60000) as pending:
                     page.click('#confirm-send')
+                print('SVG_STAGE: download-save', flush=True)
                 pending.value.save_as(str(target))
                 require(target.stat().st_size <= 10_000_000, 'SVG print pack exceeds its bound.')
                 content = target.read_bytes()
                 digest = validate_export(content, 'svg', state['id'])
+                print('SVG_STAGE: verify-frozen-state', flush=True)
                 status, released = api.request('/api/state')
+                print('SVG_STAGE: verify-frozen-bytes', flush=True)
                 status_bytes, server_content = api.exchange('/api/batch/' + state['id'])
                 require(status == 200 and released.get('id') == state['id']
                         and released.get('released') is True and released.get('sha256') == digest
@@ -115,6 +123,8 @@ def svg_file_flow(api, root):
                         'Browser SVG download differs from the frozen installed batch.')
                 return {'format':'svg','id':state['id'],'sha256':digest,'bytes':content}
             finally:
+                print('SVG_STAGE: browser-close', flush=True)
                 browser.close()
+                print('SVG_STAGE: browser-closed', flush=True)
     finally:
         os.environ.clear(); os.environ.update(previous)

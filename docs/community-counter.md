@@ -17,8 +17,12 @@ update and can destroy local history.
 
 ## Automatic public total
 
-The welcome and privacy screens disclose automatic reporting. There is no new
-opt-in switch and no OUTPUT account, pairing or stock-sharing requirement.
+The welcome, installer and privacy screens disclose reporting. The Windows
+installer offers a sharing checkbox. The host can change it later in
+Settings > Public nest counter; changes save immediately. There is no OUTPUT
+account, pairing or stock-sharing requirement. Turning sharing off stops future
+reports, not local counting or reports already in flight. Previously reported
+totals are not deleted. Re-enabling shares the current cumulative total.
 Reports contain exactly `schema: eznest-count/1`, a random UUID `installationId`,
 and cumulative integer `completedNests`. They go to
 `https://output.jeezlabs.io/api/community/eznest`. The website shows the aggregate
@@ -31,7 +35,10 @@ This does not enable or change OUTPUT activity/stock sharing or account linking.
 The local-only launcher's default OUTPUT-off mode permits counts, while still
 respecting saved privacy choices and inherited opt-outs. An owner can explicitly
 set `EZ_NEST_COUNTER_UPLOADS=1` to enable counts alone without changing those
-activity settings; `0` disables counts. Development and shop-test modes never
+activity settings; `0` disables reporting. A saved counter-sharing opt-out
+always wins over an inherited enable flag. `counter-sharing.json` is a separate
+preference in the existing data directory, preserved through app replacement.
+Development and shop-test modes never
 report, including when they inherit the counts-only enable flag.
 
 One host reports for all designers. Networking runs outside nest/job locks;

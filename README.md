@@ -18,6 +18,11 @@ The shop host is a 64-bit PC running Windows 10 or Windows 11. Each designer PC 
 
 Current release version and channel are tracked in [version.json](version.json).
 
+[Code signing policy](docs/code-signing-policy.md) · [SignPath release setup](docs/signpath-release.md)
+
+Public nest-count sharing can be turned off during Windows installation or in
+Settings > Public nest counter. The local shop count keeps working either way.
+
 [Shop setup walkthrough](docs/SHOP-SETUP-WALKTHROUGH.md) · [Designer quick start](docs/employee-quick-start.md) · [Host updates and rollout checks](docs/windows-updates.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributing](CONTRIBUTING.md)
 
 ## Install

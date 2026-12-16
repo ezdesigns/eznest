@@ -1,5 +1,6 @@
 """Actual fresh-browser acceptance helper against a scratch source server, never installed proof."""
 import json
+import faulthandler
 import os
 from pathlib import Path
 import time
@@ -46,6 +47,8 @@ class FreshMacSvgFlowTests(unittest.TestCase):
     url = web_fixture.WebMvpTests.url
 
     def test_unpaired_fresh_material_svg_flow_uses_real_controls(self):
+        faulthandler.dump_traceback_later(120, repeat=True)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
         original_get = web_fixture.server.Handler.do_GET
         def delayed_session(handler):
             # A slow bootstrap makes the real Skip/reload transition observable.
@@ -58,7 +61,8 @@ class FreshMacSvgFlowTests(unittest.TestCase):
             api = SourceAPI(self.url())
             self.assertFalse(api.request('/api/session')[1]['shopIdentity']['created'])
             self.assertEqual(api.request('/api/materials')[1]['materials'], [])
-            exported = svg.svg_file_flow(api, Path(self.tmp.name))
+            exported = svg.svg_file_flow(api, Path(self.tmp.name),
+                                         browser_channel=os.environ.get('EZ_NEST_TEST_BROWSER_CHANNEL', 'chrome') or None)
             self.assertFalse(api.request('/api/session')[1]['shopIdentity']['created'])
             stock = api.request('/api/materials')[1]['materials']
             self.assertEqual(len(stock), 1)
