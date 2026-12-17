@@ -20,3 +20,4 @@ const html=fs.readFileSync(path.join(__dirname,'../production.html'),'utf8');
 assert.ok(html.indexOf('/cut-mapping.js')<html.indexOf('/shop-profiles.js'));
 assert.equal(html,fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'));
 console.log('Cut mapping defaults, profile sharing, conflict validation and count labels passed.');
+require('./test_cut_label_review.cjs');

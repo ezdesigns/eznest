@@ -2606,6 +2606,62 @@ function showImportError(error) {
   status(error.message, !error.importCancelled);
 }
 
+// Retry only one known spot vs. one known layer, using the original spot.
+// No profile edits. Never infer a cut type from the display color.
+function conflictingCutLabel(request, error) {
+  if (request.cutApproval || request.guideApproval || error.cutReview || error.guideReview) return null;
+  const match = /^Conflicting cut types for spot ([^/\r\n]+) on layer ([^/\r\n]+)\. Correct the shop mapping or source file\.$/.exec(error.message);
+  if (!match) return null;
+  const exact = (source, name) => request.cutMapping.rules.find(rule =>
+    rule.source === source && rule.match === 'exact' && rule.name === name && ['thru', 'kiss'].includes(rule.operation));
+  const spot = exact('spot', match[1]), layer = exact('layer', match[2]);
+  if (!spot || !layer || spot.operation === layer.operation) return null;
+  const rules = request.cutMapping.rules.map(rule => rule === layer ? {...rule, operation: spot.operation} : rule);
+  return {spot, layer, mapping: EZNCuts.validate({...request.cutMapping, rules})};
+}
+
+function uniformSpotCuts(data, spot) {
+  // Fail closed on mixed, unnamed, removed, or otherwise prepared paths.
+  // Every single retained stroke must independently name this same spot.
+  if (!data.artworkPreserved || data.preparationReview || data.excludedGuideCount !== 0 ||
+      data.registrationPaintRemoved !== 0 || data.warnings?.length !== 1 ||
+      !data.warnings[0].startsWith('Original artwork and existing bleed retained without resizing.') ||
+      !Array.isArray(data.parts) || !data.parts.length) return 0;
+  let count = 0;
+  for (const part of data.parts) {
+    const cuts = part.previewCuts;
+    if (!Array.isArray(cuts) || !cuts.length || part.cutRefs?.length || part.preparationNotes?.length ||
+        !['thru','kiss','contour'].every(op => part.cutCounts?.[op] === (op === spot.operation ? cuts.length : 0)) ||
+        !cuts.every(cut => cut.sourceSpot === spot.name && cut.operation === spot.operation)) return 0;
+    count += cuts.length;
+  }
+  return count;
+}
+
+async function reviewCutLabel(file, request, conflict, originalError) {
+  const {spot, layer, mapping} = conflict;
+  status('Checking the cut color on every outline…');
+  // This is a single probe, never a loop through further mapping or review fallbacks.
+  let data;
+  try { data = await api('/api/document/import-file', {...request, cutMapping: mapping}, file); }
+  catch (error) {
+    if (error.cutReview || error.guideReview || /conflicting cut types|unspecified cut type/i.test(error.message)) throw originalError;
+    throw error;
+  }
+  const count = uniformSpotCuts(data, spot);
+  if (!count) throw originalError;
+  const type = spot.operation === 'thru' ? 'through' : 'kiss';
+  const effect = spot.operation === 'thru' ? 'Cut through the backing.' : 'Leave the backing intact.';
+  const prompt = `Use ${count.toLocaleString()} ${type} ${count === 1 ? 'cut' : 'cuts'} for this file?\n\n` +
+    `${file.name}\nEvery outline uses “${spot.name}”, but the layer is named “${layer.name}”.\n\n${effect} Your shop settings stay the same.`;
+  if (!window.confirm(prompt)) {
+    const cancelled = Error('File not added. Cut review cancelled.');
+    cancelled.importCancelled = true;
+    throw cancelled;
+  }
+  return data;
+}
+
 async function importPdf(file, operation) {
   const mapping = EZNCuts.defaults();
   mapping.rules.push(
@@ -2616,6 +2672,8 @@ async function importPdf(file, operation) {
   for (;;) {
     try { return await api('/api/document/import-file', request, file); }
     catch (error) {
+      const conflict = conflictingCutLabel(request, error);
+      if (conflict) return reviewCutLabel(file, request, conflict, error);
       if (error.cutReview && !request.cutApproval) {
         const approval = await reviewCutOutlines(file, error.cutReview);
         if (!approval) { const cancelled = Error('File not added. Cut review cancelled.'); cancelled.importCancelled = true; throw cancelled; }
