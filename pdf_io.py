@@ -229,7 +229,8 @@ class GuideReviewRequired(ValueError):
 
 class CutReviewRequired(ValueError):
     def __init__(self, review):
-        super().__init__('These outlines are not named cut paths. Review them before nesting.')
+        super().__init__('Review the edges of the filled cut shapes before nesting.' if review.get('filledCount')
+                         else 'These outlines are not named cut paths. Review them before nesting.')
         self.review = review
 
 
@@ -260,6 +261,9 @@ def unnamed_cut_review(raw, mapping, candidates, previews=True, cut_spot=None, r
         identity.append(cut_spot)
     review = {'id':hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest(),
               'sourceHash':source_hash, 'count':len(candidates), 'pages':[]}
+    filled = sum(bool(p.get('filledOutline')) for p in candidates)
+    if filled:
+        review['filledCount'] = filled
     if not previews:
         return review
     import pypdfium2 as pdfium
@@ -331,14 +335,18 @@ def guide_review(raw, mapping, cut_spot, pages):
 
 
 def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, unnamed_operation=None, image_bounds=None,
-                 allow_mixed_artwork=False, approved_outline_ids=None, preparation=None, candidate_filter=None):
+                 allow_mixed_artwork=False, approved_outline_ids=None, preparation=None, candidate_filter=None,
+                 filled_operation=None):
     """Extract all mapped operations; flatten static layer visibility in print art."""
     from shapely.geometry import LineString
     from cut_mapping import classify
     paths_found=[]; budget=[0]; removed=[0]; mask_bounds={}
     cut_spot_artwork=[]
     source_colors={}; source_keys={}
-    candidate_serial = [len(candidates) if candidates is not None else 0]
+    first_candidate = len(candidates) if candidates is not None else 0
+    candidate_serial = [first_candidate]
+    from pdf_filled_outlines import FilledOutlines
+    filled = FilledOutlines(cut_spot, page_index) if allow_mixed_artwork and candidates is not None else None
 
     def process_stroke_style(state):
         space=state['strokeSpace']
@@ -486,6 +494,8 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                 fills=op in (b'f',b'F',b'f*',b'B',b'B*',b'b',b'b*')
                 stroke_type=classify(mapping,state['stroke'],layers,cut_spot) if strokes else None
                 fill_type=classify(mapping,state['fill'],layers,cut_spot) if fills else None
+                if filled and cut_spot in layers and (fills or strokes):
+                    filled.add(paths, layers, state, pending_clip, strokes, fill_type)
                 if fill_type in ('thru','kiss','contour') and ordinary_ink(state['fill']):
                     fill_type=None;kept_artwork()
                 from_unlabeled=False
@@ -569,6 +579,10 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                 if ref is not None:
                     obj=ref.get_object();object_layers=layers+layer_names(obj.get('/OC'),resources)
                     layer_type=classify(mapping,None,object_layers,cut_spot)
+                    if filled and cut_spot in object_layers:
+                        filled.invalid = True
+                    elif filled and not layer_type and obj.get('/Subtype')=='/Image':
+                        filled.image(state)
                     if layer_type=='regmark':removed[0]+=1;continue
                     if obj.get('/Subtype')=='/Form':
                         transform=matrix(state['matrix'],tuple(map(float,obj.get('/Matrix',IDENTITY))))
@@ -595,6 +609,8 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
                             if hasattr(clone,'indirect_reference'):del clone.indirect_reference
                             key=NameObject('/EZNImage'+str(budget[0]));xobjects[key]=writer._add_object(clone);operands=[key]
             elif op in (b'Tj',b'TJ',b"'",b'"',b'sh',b'INLINE IMAGE'):
+                if filled and cut_spot in layers:
+                    filled.invalid = True
                 layer_type=classify(mapping,state['fill'],layers,cut_spot)
                 if op in (b'Tj',b'TJ',b"'",b'"') and state['textMode'] in (1,2,5,6):
                     stroke_type=classify(mapping,state['stroke'],layers,cut_spot)
@@ -617,6 +633,17 @@ def extract_page(page, writer, cut_spot, page_index, mapping, candidates=None, u
         return output.get_data(),resources
 
     body,resources=visit(page.get_contents(),page['/Resources'])
+    if filled and not paths_found and not candidate_filter and candidate_serial[0] == first_candidate:
+        proposed = filled.review(visible_page_bounds(page))
+        candidates.extend(proposed)
+        if proposed and filled_operation:
+            # Filled guides have no source stroke. Keep the fill untouched and
+            # emit a separate spot stroke using the reviewed operation's color.
+            rgb = [0, 0, 1] if filled_operation == 'thru' else [1, 0, 1]
+            color = remember_color({'strokeSpace': NameObject('/DeviceRGB'), 'strokeValues': rgb})
+            for p in proposed:
+                paths_found.append({**p, 'operation':filled_operation, 'sourceColor':color,
+                                    'sourceSpot':None, 'closed':True, 'boundary':True, 'fromUnlabeled':True})
     for operation, spot, clips in cut_spot_artwork:
         error = 'Cut layers/colors must contain vector strokes, not filled shapes.'
         # Do not reinterpret a spot used for both filled and stroked cuts.
@@ -822,7 +849,8 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
         operation = unnamed_operation if approved_pages is None or i + 1 in approved_pages else None
         paths, removed, blank = extract_page(page, writer, cut_spot, i, extraction_mapping, candidates,
                                              operation if _approved_outline_ids is not None else None, image_bounds,
-                                             allow_mixed_artwork=prepare,approved_outline_ids=_approved_outline_ids,preparation=preparation)
+                                             allow_mixed_artwork=prepare,approved_outline_ids=_approved_outline_ids,preparation=preparation,
+                                             filled_operation=operation)
         if candidates.overflowed:
             mapped=[p for p in paths if not p.get('fromUnlabeled')]
             if not mapped:
@@ -878,14 +906,15 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
         # In a mixed file the generic spot can change mapped cuts on other pages
         # without changing the unnamed candidates. Keep legacy IDs for all-unnamed files.
         review = unnamed_cut_review(raw, mapping, candidates, previews=cut_approval is None,
-                                    cut_spot=cut_spot if known_cuts else None, rotated_pages=rotated_pages)
+                                    cut_spot=cut_spot if known_cuts or any(p.get('filledOutline') for p in candidates) else None,
+                                    rotated_pages=rotated_pages)
         if cut_approval is None: raise CutReviewRequired(review)
         review_pages = sorted({candidate['page'] + 1 for candidate in candidates})
         # Older approvals had no page list and were only valid on documents with no mapped cuts.
         scope_matches = not known_cuts if approved_pages is None else approved_pages == review_pages
         if cut_approval['id'] != review['id'] or cut_approval['sourceHash'] != review['sourceHash'] or not scope_matches:
             raise ValueError(approval_error)
-        if _approved_outline_ids is None:
+        if _approved_outline_ids is None and not all(p.get('filledOutline') for p in candidates):
             return read_document(raw,bleed_mm,cut_spot,cut_mapping,guide_approval,cut_approval,prepare,
                                  _approved_outline_ids={c['id'] for c in candidates})
     elif cut_approval is not None:
@@ -1118,7 +1147,7 @@ def regmark_operators(width_mm, height_mm, margin_mm):
     return ' '.join(parts) + ' S'
 
 
-def form_from_page(page, writer, content=None, resources=None, bounds=None):
+def form_from_page(page, writer, content=None, resources=None, bounds=None, shared_resources=None):
     from pdf_shading import solid_shadings, compatible_forms
     bbox = page.get('/CropBox', page.mediabox)
     if bounds is not None:
@@ -1126,12 +1155,14 @@ def form_from_page(page, writer, content=None, resources=None, bounds=None):
         # Retain the source page crop while avoiding a whole-page selection box.
         bbox = RectangleObject([max(float(bbox[0]), bounds[0]), max(float(bbox[1]), bounds[1]),
                                 min(float(bbox[2]), bounds[2]), min(float(bbox[3]), bounds[3])])
-    content, resources = solid_shadings(page.get_contents().get_data() if content is None else content,
-                                        page['/Resources'] if resources is None else resources, bbox)
+    if shared_resources is None:
+        content, resources = solid_shadings(page.get_contents().get_data() if content is None else content,
+                                            page['/Resources'] if resources is None else resources, bbox)
+        shared_resources = resources.clone(writer)
+        compatible_forms(shared_resources, writer)
     form = DecodedStreamObject(); form.set_data(content)
     form.update({NameObject('/Type'):NameObject('/XObject'),NameObject('/Subtype'):NameObject('/Form'),
-                 NameObject('/BBox'):bbox.clone(writer),NameObject('/Resources'):resources.clone(writer)})
-    compatible_forms(form['/Resources'], writer)
+                 NameObject('/BBox'):bbox.clone(writer),NameObject('/Resources'):shared_resources})
     if '/Group' in page: form[NameObject('/Group')]=page['/Group'].clone(writer)
     return writer._add_object(form.flate_encode())
 
@@ -1156,6 +1187,7 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
     from pdf_export_forms import invocation_bounds, piece_form, clip_bounds
     forms={};readers={};analyzed={};output_intents=[]
     object_pages={}
+    streamed_pages={}
     for ident,(raw,meta) in documents.items():
         reader=PdfReader(io.BytesIO(raw));readers[ident]=reader
         if reader.pdf_header>writer.pdf_header:writer.pdf_header=reader.pdf_header
@@ -1167,6 +1199,22 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
                 output_intents.append(profiles);writer.root_object[NameObject('/OutputIntents')]=intents.clone(writer)
         for page_index,page in enumerate(reader.pages):
             analyzed[(ident,page_index)]=invocation_bounds(page,reader)
+            if analyzed[(ident,page_index)] is None and meta.get('artworkPreserved'):
+                from pdf_piece_objects import MAX_SOURCE_BYTES
+                from pdf_large_pieces import large_piece_forms
+                pieces = [p for p in meta['pieces'] if p['page'] == page_index]
+                if (len(pieces) > 1 and all('sourceObjectIds' not in p and not p.get('preservedPageGroup') for p in pieces)
+                        and len(page.get_contents().get_data()) > MAX_SOURCE_BYTES):
+                    streams = large_piece_forms(page, pieces)
+                    if streams is not None:
+                        # The streaming selector rejects shading operators.
+                        # Normalize nested Forms once and reference one shared
+                        # resource dictionary across all original-size stickers.
+                        from pdf_shading import compatible_forms
+                        resources = page['/Resources'].clone(writer)
+                        compatible_forms(resources, writer)
+                        streamed_pages[(ident,page_index)] = (streams, writer._add_object(resources))
+                        continue
             if meta.get('artworkPreserved') and not preview or any(p['page']==page_index and 'sourceObjectIds' in p for p in meta['pieces']):
                 from pdf_piece_objects import analyze_objects
                 try:
@@ -1242,7 +1290,12 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
                     from pdf_piece_objects import select_objects
                     envelope=Polygon([values for op,values in piece['clipCommands'] if op in ('m','l')])
                     selected=select_objects(object_pages[(ident,piece['page'])],envelope)
-                ref=(form_from_page(source_page,writer) if piece.get('preservedPageGroup') else
+                # Streaming prunes only disjoint paint. Keep the exact original
+                # envelope clip, including for objects spanning multiple pieces.
+                streamed = streamed_pages.get((ident,piece['page']))
+                ref=(form_from_page(source_page,writer,content=streamed[0][piece['id']],bounds=clip,
+                                    shared_resources=streamed[1]) if streamed is not None else
+                     form_from_page(source_page,writer) if piece.get('preservedPageGroup') else
                      piece_form(source_page,writer,analyzed[(ident,piece['page'])],clip,selected=selected[0])
                      if selected is not None and clip is not None else
                      piece_form(source_page,writer,analyzed[(ident,piece['page'])],clip)
@@ -1289,6 +1342,7 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
     out=io.BytesIO();writer.write(out);return out.getvalue()
 
 
+@print_pdf_context
 def import_to_store(raw, folder, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, preserve=False, guide_approval=None, cut_approval=None):
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
     clean,meta=read_document(raw,0 if preserve else bleed_mm,cut_spot,cut_mapping,guide_approval,cut_approval,prepare=preserve)

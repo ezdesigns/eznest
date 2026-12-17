@@ -13,8 +13,20 @@ from test_pdf_production import pdf_fixture
 
 
 class PdfStreamingTests(unittest.TestCase):
+    def test_preview_reuses_import_budget_but_the_next_job_rechecks_memory(self):
+        @print_pdf_context
+        def preview():
+            return get_configuration().maximum_declared_stream_length
+        @print_pdf_context
+        def prepare():
+            return preview()
+        with patch('pdf_streaming.available_memory', side_effect=[1_200_000_000, 600_000_000]):
+            self.assertEqual(prepare(), 100_000_000)
+            self.assertEqual(prepare(), 50_000_000)
+
     def test_tokenizer_matches_pdf_parser_including_strings_comments_and_inline_images(self):
         cases = [
+            b'q 1 0 0 1 0 0 cm\n\n 1 2 m\n \n 3 4 l\nS\nQ\n',
             b'q\n1 0 0 1 0 0 cm\n10.5 -2 m\n.5 +2 l\nQ\n',
             b'% comment\r1 2 m% comment\n3 4 l S',
             b'BT /F1 12 Tf (a \\( nested\\) ) Tj [(abc) 10 <4142>] TJ ET',

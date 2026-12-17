@@ -4,6 +4,7 @@ The tokenizer delegates PDF objects and inline images to pinned pypdf. Unchanged
 operators retain their original bytes; only cut/layer edits are serialized.
 """
 import ctypes
+from contextvars import ContextVar
 import functools
 import io
 import mmap
@@ -48,16 +49,27 @@ def available_memory():
     return 900_000_000  # Conservative fallback, not unlimited decoding.
 
 
+_active_budget = ContextVar('pdf_import_budget', default=None)
+
+
 def print_pdf_context(function):
     @functools.wraps(function)
     def wrapped(*args, **kwargs):
         # Leave headroom for PDFium, geometry, source images and other shop apps.
-        budget = max(1, min(512_000_000, available_memory() // 12))
-        with apply_configuration(maximum_declared_stream_length=budget,
-                                 zlib_maximum_output_length=budget,
-                                 array_based_stream_maximum_output_length=budget,
-                                 stream_decoding_work_maximum_length=budget * 4):
+        # One budget per operation. Nested preview export reopens the same
+        # stream while the working copy is resident; do not charge it twice.
+        if _active_budget.get() is not None:
             return function(*args, **kwargs)
+        budget = max(1, min(512_000_000, available_memory() // 12))
+        token = _active_budget.set(budget)
+        try:
+            with apply_configuration(maximum_declared_stream_length=budget,
+                                     zlib_maximum_output_length=budget,
+                                     array_based_stream_maximum_output_length=budget,
+                                     stream_decoding_work_maximum_length=budget * 4):
+                return function(*args, **kwargs)
+        finally:
+            _active_budget.reset(token)
     return wrapped
 
 
@@ -65,7 +77,7 @@ def print_pdf_context(function):
 # accepts only simple numbers and known fixed-arity operators; everything else
 # uses the PDF tokenizer (strings, arrays, dictionaries, comments, inline images).
 _NUMBER = rb'[+-]?(?:\d+\.?\d*|\.\d+)'
-_SIMPLE = re.compile(rb'((?:' + _NUMBER + rb'[ \t]+)*)([A-Za-z*]+)[ \t]*\r?\n')
+_SIMPLE = re.compile(rb'[ \t\r\n]*((?:' + _NUMBER + rb'[ \t]+)*)([A-Za-z*]+)[ \t]*\r?\n')
 _LINE_END = re.compile(rb'[\r\n]')
 _ARITY = {b'm':2, b'l':2, b'c':6, b'v':4, b'y':4, b're':4,
           b'cm':6, b'w':1, b'J':1, b'j':1, b'M':1, b'g':1, b'G':1,
