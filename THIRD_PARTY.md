@@ -34,7 +34,7 @@ under SIL Open Font License 1.1. Copyright 2020 The Archivo Project Authors.
 Its license is `fonts/Archivo-OFL.txt`; provenance is in `fonts/NOTICE.txt`.
 
 PDF production additions in 0.11:
-- pypdf 6.21.4 (BSD-3-Clause): https://github.com/py-pdf/pypdf
+- pypdf 7.4.2 (BSD-3-Clause): https://github.com/py-pdf/pypdf
 - pypdfium2 5.13.0 and its PDFium binary: https://github.com/pypdfium2-team/pypdfium2
   Preserve its Apache/BSD notices, documentation attribution and bundled PDFium
   dependency notices under licenses/pypdfium2. PDFium renders review previews only.

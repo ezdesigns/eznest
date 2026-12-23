@@ -13,6 +13,7 @@ import re
 
 from pypdf import apply_configuration, get_configuration
 from pypdf.generic import ContentStream, NameObject, read_object
+from pypdf.generic._image_inline import read_inline_image
 from pypdf.generic._utils import StreamParsingBudget
 from pypdf._utils import read_non_whitespace, read_until_regex
 from pypdf.errors import PdfReadError
@@ -113,7 +114,7 @@ def operations(content):
                 if op == b'BI':
                     if operands:
                         raise PdfReadError('Invalid inline image operands.')
-                    operands = content._read_inline_image(stream, parsing_budget=budget)
+                    operands = read_inline_image(content_stream=content, stream=stream, parsing_budget=budget)
                     op = b'INLINE IMAGE'
                 yield operands, op, data[start:stream.tell()] + b'\n'
                 break
