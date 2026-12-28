@@ -1,6 +1,6 @@
 """Local shop server. Loopback by default; the shop network is an explicit option."""
 import hashlib
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 import json
 import os
 import secrets
@@ -773,12 +773,21 @@ class Handler(BaseHTTPRequestHandler):
             if not source.exists():
                 return self.send(404, {'error':'Batch not found'})
             if path.startswith('/api/print/'):
-                with ZipFile(source) as archive:
-                    content = archive.read('artwork.pdf') if 'artwork.pdf' in archive.namelist() else None
+                query = parse_qs(urlparse(getattr(self, 'path', path)).query, keep_blank_values=True)
+                modes = query.get('cutMode', ['original'])
+                if len(modes) != 1:
+                    return self.send(400, {'error': 'Choose one PDF cut option.'})
+                try:
+                    with ZipFile(source) as archive:
+                        content = print_export.pdf_content(archive, modes[0])
+                except ValueError as error:
+                    return self.send(409, {'error': str(error)})
+                except BadZipFile:
+                    return self.send(409, {'error': 'The saved layout is damaged. Review and freeze it again.'})
                 # Release the Windows file handle before the client receives the response.
-                if content is None:
-                    return self.send(409, {'error':'Save the complete pack for a multi-sheet or SVG layout.'})
-                return self.send(200, content, 'application/pdf', 'Print.pdf')
+                filename = 'Print - print only.pdf' if modes[0] == 'ink' else 'Print.pdf'
+                headers = [('X-EZ-Cut-Mode', modes[0])] if 'cutMode' in query else None
+                return self.send(200, content, 'application/pdf', filename, extra_headers=headers)
             return self.send(200, source.read_bytes(), 'application/zip', 'EZ-Nest-Batch-'+ident[:8]+'.zip')
         if path == '/api/work/draft':
             with job_lock():
@@ -877,7 +886,7 @@ class Handler(BaseHTTPRequestHandler):
                         target.write(chunk)
                         remaining -= len(chunk)
             # Never accept a local path from JSON or upload metadata.
-            options = {key: data[key] for key in ('content', 'bleedMm', 'cutSpot', 'cutMapping', 'preserveArtwork', 'guideApproval', 'cutApproval') if key in data}
+            options = {key: data[key] for key in ('content', 'bleedMm', 'cutSpot', 'cutMapping', 'preserveArtwork', 'guideApproval', 'cutApproval', 'duplicateApproval') if key in data}
             if upload_size is not None:
                 options.pop('content', None)
             request.write_text(json.dumps(options), encoding='utf-8')
@@ -1231,8 +1240,11 @@ class Handler(BaseHTTPRequestHandler):
                     package = (job_root()/'batches'/(job_state()['id']+'.zip')).read_bytes()
                     if hashlib.sha256(package).hexdigest() != data.get('sha256'):
                         raise ValueError('The saved layout changed. Review it again.')
-                name, content = print_export.export_content(package, data.get('name'), data.get('format'))
                 mode = data.get('destination')
+                cut_mode = data.get('cutMode', 'original') if data.get('format') == 'pdf' else 'original'
+                if mode == 'folder' and cut_mode == 'ink':
+                    raise ValueError('Save a print-only PDF to My computer. The default print folder requires cut lines.')
+                name, content = print_export.export_content(package, data.get('name'), data.get('format'), cut_mode)
                 expected = data.get('replaceSha256')
                 if mode == 'choose':
                     if not self.loopback_client():
@@ -1252,6 +1264,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Choose the default print folder or My computer.')
                 with FOLDER_LOCK:
                     saved = print_export.save_file(target, content, WORK, expected, FOLDER.root)
+                if data['format'] == 'pdf':
+                    saved = dict(saved, cutMode=cut_mode)
                 if saved.get('exists'):
                     return self.send(200, saved)
                 if mode == 'folder':

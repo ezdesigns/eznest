@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 
 def browse_folders(value, initial):
@@ -101,14 +101,34 @@ try {
     return selected.stdout.decode('utf-8-sig').strip() or None
 
 
-def export_content(package, name, kind):
+def pdf_content(archive, cut_mode='original'):
+    """Read a single frozen PDF, deriving a copy only when explicitly requested."""
+    if cut_mode not in ('original', 'printer', 'ink'):
+        raise ValueError('Choose printer names, original names or print only.')
+    if 'artwork.pdf' not in archive.namelist():
+        raise ValueError('Save the complete pack for a layout with multiple sheets or SVG artwork.')
+    content = archive.read('artwork.pdf')
+    if cut_mode == 'original':
+        return content  # Older frozen packs may not have cut metadata.
+    try:
+        manifest = json.loads(archive.read('batch.json'))
+        if not isinstance(manifest, dict):
+            raise ValueError
+    except (KeyError, ValueError, RecursionError):
+        raise ValueError('This layout has no usable cut details. Keep the original names or freeze it again.') from None
+    from pdf_print_modes import render_mode
+    return render_mode(content, manifest, cut_mode)
+
+
+def export_content(package, name, kind, cut_mode='original'):
     filename = export_filename(name, kind)
     content = package
     if kind == 'pdf':
-        with ZipFile(io.BytesIO(package)) as archive:
-            if 'artwork.pdf' not in archive.namelist():
-                raise ValueError('This layout needs a complete print pack because it has multiple sheets or SVG artwork.')
-            content = archive.read('artwork.pdf')
+        try:
+            with ZipFile(io.BytesIO(package)) as archive:
+                content = pdf_content(archive, cut_mode)
+        except BadZipFile:
+            raise ValueError('The saved layout is damaged. Review and freeze it again.') from None
     return filename, content
 
 

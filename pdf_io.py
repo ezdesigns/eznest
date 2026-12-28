@@ -229,7 +229,8 @@ class GuideReviewRequired(ValueError):
 
 class CutReviewRequired(ValueError):
     def __init__(self, review):
-        super().__init__('Review the edges of the filled cut shapes before nesting.' if review.get('filledCount')
+        super().__init__('Duplicate cut types on the same outline. Choose which cut to keep.' if review.get('kind') == 'duplicate'
+                         else 'Review the edges of the filled cut shapes before nesting.' if review.get('filledCount')
                          else 'These outlines are not named cut paths. Review them before nesting.')
         self.review = review
 
@@ -716,16 +717,69 @@ def verify_blank_pages(raw, page_count, blank_pages):
         raise ValueError(message) from error
 
 
-def prepare_duplicate_cuts(paths, resources, generic_spot):
+def _closed_cut_key(path):
+    """Match a closed vector loop from any anchor, in either direction.
+
+    This key is only for comparison. Keep the selected source path (including
+    its handles, start point, stroke and direction) untouched for the cutter.
+    """
+    commands = path['commands']
+    if not path['closed'] or path.get('irregularCut'):
+        return json.dumps(commands, separators=(',', ':'))
+    first = previous = tuple(commands[0][1])
+    edges = []
+    for op, values in commands[1:]:
+        end = first if op == 'h' else tuple(values[-2:])
+        if op == 'c':
+            edges.append((previous, tuple(values[:2]), tuple(values[2:4]), end))
+        elif previous != end:
+            edges.append((previous, end))
+        previous = end
+    if previous != first or not edges:
+        # The parser also accepts very small gaps as closed for placement.
+        # Those aren't exact joins and must not become new cutter segments.
+        return json.dumps(commands, separators=(',', ':'))
+
+    # Only straight, exactly collinear subdivisions of a line are redundant.
+    # Never infer equivalence from tessellated curves or a distance threshold.
+    def redundant(before, after):
+        if len(before) != 2 or len(after) != 2:
+            return False
+        a, b = before
+        c = after[-1]
+        if (b[0]-a[0])*(c[1]-a[1]) != (b[1]-a[1])*(c[0]-a[0]):
+            return False
+        return LineString([a, c]).contains(shapely.Point(b))
+
+    # Rotate at a corner first so the initial point can itself be redundant.
+    pivot = min(range(len(edges)), key=lambda i: edges[i][0])
+    ordered = []
+    for edge in edges[pivot:] + edges[:pivot]:
+        if ordered and redundant(ordered[-1], edge):
+            ordered[-1] = (ordered[-1][0], edge[-1])
+        else:
+            ordered.append(edge)
+    forward = tuple(ordered)
+    backward = tuple(edge[::-1] for edge in reversed(ordered))
+    return min(forward, backward)
+
+
+def prepare_duplicate_cuts(paths, resources, generic_spot, conflicts=None):
     """Remove only proven duplicate strokes, never approximate or reshape a cut."""
     from pdf_cut_colors import _signature
-    groups = {}
+    # Most cuts are unique. Avoid building and storing a second full set of
+    # vectors for large sticker sheets. Equal loops share the same extremes.
+    candidates = {}
     for path in paths:
         if not path.get('boundary', path['closed']):
             continue
-        # Compare original vector commands, not an approximation of curved paths.
-        key = json.dumps(path['commands'], separators=(',', ':'))
-        groups.setdefault(key, []).append(path)
+        anchors = [tuple(v[-2:]) for _, v in path['commands'] if v]
+        candidates.setdefault((min(anchors), max(anchors)), []).append(path)
+    groups = {}
+    for bucket in candidates.values():
+        if len(bucket) > 1:
+            for path in bucket:
+                groups.setdefault(_closed_cut_key(path), []).append(path)
     removed = set()
     def definition(path):
         source = path.get('sourceColor')
@@ -735,6 +789,13 @@ def prepare_duplicate_cuts(paths, resources, generic_spot):
         return (path['operation'], path.get('sourceSpot'), _signature(space), tuple(source['values']))
     for group in groups.values():
         if len(group) < 2:
+            continue
+        # Offer a choice only for two unambiguous source definitions tracing
+        # the very same closed vector. Never change the operation of a stroke.
+        if (conflicts is not None and {p['operation'] for p in group} == {'thru', 'kiss'}
+                and all(p['closed'] and not p.get('irregularCut') and p.get('sourceColor') for p in group)
+                and len({definition(p) for p in group}) == 2):
+            conflicts.append(group)
             continue
         explicit = [p for p in group if p['operation'] in ('thru', 'kiss') and p.get('sourceSpot') != generic_spot]
         definitions = {definition(p) for p in explicit}
@@ -750,6 +811,35 @@ def prepare_duplicate_cuts(paths, resources, generic_spot):
             if len(definitions) == 1 and None not in definitions:
                 removed.update(p['id'] for p in group[1:])
     return [path for path in paths if path['id'] not in removed], len(removed)
+
+
+def _review_duplicate_cuts(raw, mapping, cut_spot, groups, approval, rotated_pages,
+                           cut_approval, guide_approval):
+    """A through/kiss conflict can only be settled for this exact import."""
+    error = 'The duplicate cut review does not match this file. Add it again and choose the cut type.'
+    if not groups:
+        if approval is not None:
+            raise ValueError(error)
+        return set()
+    candidates = [group[0] for group in groups]
+    review = unnamed_cut_review(raw, mapping, candidates, previews=approval is None,
+                                cut_spot=cut_spot, rotated_pages=rotated_pages)
+    # Bind both alternatives on every page and any earlier review decisions.
+    choices = [[(p['id'], p['operation']) for p in group] for group in groups]
+    identity = ['duplicate-v1', review['id'], choices, cut_approval, guide_approval]
+    review['id'] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    review['kind'] = 'duplicate'
+    if approval is None:
+        raise CutReviewRequired(review)
+    if (not isinstance(approval, dict) or set(approval) != {'id', 'sourceHash', 'operation'}
+            or approval['id'] != review['id'] or approval['sourceHash'] != review['sourceHash']
+            or approval['operation'] not in ('thru', 'kiss')):
+        raise ValueError(error)
+    excluded = set()
+    for group in groups:
+        keeper = next(p for p in group if p['operation'] == approval['operation'])
+        excluded.update(p['id'] for p in group if p is not keeper)
+    return excluded
 
 
 def group_paths(paths):
@@ -791,7 +881,7 @@ def group_paths(paths):
 
 @print_pdf_context
 def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guide_approval=None, cut_approval=None, prepare=False,
-                  _approved_outline_ids=None):
+                  _approved_outline_ids=None, *, duplicate_approval=None):
     from cut_mapping import import_mapping,counts,classify
     if not raw[:1024].lstrip().startswith(b'%PDF-'):raise ValueError('Use PDF, or save AI with Create PDF Compatible File enabled.')
     if not isinstance(cut_spot,str) or not cut_spot or len(cut_spot)>80 or any(ord(c)<32 for c in cut_spot):raise ValueError('Enter a valid generic cut spot name.')
@@ -916,7 +1006,7 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
             raise ValueError(approval_error)
         if _approved_outline_ids is None and not all(p.get('filledOutline') for p in candidates):
             return read_document(raw,bleed_mm,cut_spot,cut_mapping,guide_approval,cut_approval,prepare,
-                                 _approved_outline_ids={c['id'] for c in candidates})
+                                 _approved_outline_ids={c['id'] for c in candidates}, duplicate_approval=duplicate_approval)
     elif cut_approval is not None:
         raise ValueError('This file has no matching unnamed cut review. Add the original file again.')
     review=guide_review(raw,mapping,cut_spot,page_paths)
@@ -931,14 +1021,23 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
     elif guide_approval is not None:
         raise ValueError('This file has no matching guide review. Add the original file again.')
     duplicate_cuts = 0
+    conflicts = []
+    for i, (page, paths) in enumerate(zip(writer.pages, page_paths)):
+        if i in blank_pages:
+            continue
+        kept = [p for p in paths if p['id'] not in excluded]
+        page_paths[i], removed = prepare_duplicate_cuts(
+            kept, page['/Resources'], cut_spot, conflicts if prepare else None)
+        duplicate_cuts += removed
+    rejected = _review_duplicate_cuts(raw, mapping, cut_spot, conflicts, duplicate_approval,
+                                       rotated_pages, cut_approval, guide_approval)
     for i,(page,paths) in enumerate(zip(writer.pages,page_paths)):
         # Keep original page indexes for artwork and previews. Only pages with
         # no source operators can skip the cut requirement.
         if i in blank_pages:
             continue
-        paths=[p for p in paths if p['id'] not in excluded]
-        paths, removed_duplicates = prepare_duplicate_cuts(paths, page['/Resources'], cut_spot)
-        duplicate_cuts += removed_duplicates
+        if rejected:
+            paths = [p for p in paths if p['id'] not in rejected]
         if not mapping['genericOperation']:
             for path in paths:
                 if path['operation'] == 'contour' and not path.get('fromUnlabeled'):
@@ -984,9 +1083,13 @@ def read_document(raw, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, guid
     if registration_removed:warnings.append(f'{registration_removed} registration paint object(s) removed. Let the RIP generate new sheet registration marks.')
     if excluded:warnings.append(f'{len(excluded)} dashed guide line(s) excluded after operator review. Original artwork and remaining cuts are unchanged.')
     if duplicate_cuts:warnings.append(f'{duplicate_cuts} identical duplicate cut outline(s) removed from the working copy. Original artwork and retained cuts are unchanged.')
+    if conflicts:
+        operation = 'through cut' if duplicate_approval['operation'] == 'thru' else 'kiss cut'
+        warnings.append(f'Kept one {operation} per highlighted outline after duplicate cut review ({len(conflicts)} total).')
     if preparation.get('mixedLayerArtwork'):warnings.append('Printed artwork found on cut layers was preserved as artwork; existing vector cuts were kept separately.')
     if preparation.get('cutSpotArtwork'):warnings.append(f"{preparation['cutSpotArtwork']} clipped fill(s) using cut-like spot names were preserved as printed artwork; their separate original cut strokes were kept unchanged.")
     return buf.getvalue(),{'modelVersion':2,'pieces':pieces,'bleedMm':bleed_mm,'cutSpot':cut_spot,'cutMapping':mapping,
+                          'reviewedDuplicateCuts':duplicate_approval,
                           'registrationPaintRemoved':registration_removed,'preparedDuplicateCuts':duplicate_cuts,'excludedGuideIds':excluded,'reviewedCutOutlines':cut_approval,'imagePaintBounds':image_bounds,'warnings':warnings,'pages':len(reader.pages)}
 
 
@@ -1343,9 +1446,10 @@ def export_pdf(job, result, documents, cut_spot='CutContour', cut_layer='CutCont
 
 
 @print_pdf_context
-def import_to_store(raw, folder, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, preserve=False, guide_approval=None, cut_approval=None):
+def import_to_store(raw, folder, bleed_mm=0, cut_spot='CutContour', cut_mapping=None, preserve=False, guide_approval=None, cut_approval=None, duplicate_approval=None):
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
-    clean,meta=read_document(raw,0 if preserve else bleed_mm,cut_spot,cut_mapping,guide_approval,cut_approval,prepare=preserve)
+    clean,meta=read_document(raw,0 if preserve else bleed_mm,cut_spot,cut_mapping,guide_approval,cut_approval,
+                             prepare=preserve,duplicate_approval=duplicate_approval)
     if preserve:
         from artwork_bounds import preserve_artwork
         meta=preserve_artwork(clean,meta)
@@ -1355,6 +1459,8 @@ def import_to_store(raw, folder, bleed_mm=0, cut_spot='CutContour', cut_mapping=
     if any(c.get('irregularCut') for p in meta['pieces'] for c in p['cutPaths']):
         identity.append('irregular-cut-placement-v1')
     if meta['excludedGuideIds']:identity.append({'excludedGuideIds':meta['excludedGuideIds']})
+    if duplicate_approval:
+        identity.append({'reviewedDuplicateCuts':duplicate_approval})
     if cut_approval:
         # The review ID already binds the candidate pages. Keep existing document IDs stable.
         identity.append({'reviewedCutOutlines': {key: cut_approval[key] for key in ('id', 'sourceHash', 'operation')}})
@@ -1517,7 +1623,7 @@ def worker(request, output, source_file=None):
             raw=base64.b64decode(content,validate=True)
             if len(raw)>MAX_JSON_PDF_BYTES:
                 raise ValueError('JSON PDF imports are limited to 256 MB. Use the browser file upload for larger files.')
-        result={'ok':True,'document':import_to_store(raw,output.parent/'documents',data.get('bleedMm',0),data.get('cutSpot','CutContour'),data.get('cutMapping'),preserve=data.get('preserveArtwork') is True,guide_approval=data.get('guideApproval'),cut_approval=data.get('cutApproval'))}
+        result={'ok':True,'document':import_to_store(raw,output.parent/'documents',data.get('bleedMm',0),data.get('cutSpot','CutContour'),data.get('cutMapping'),preserve=data.get('preserveArtwork') is True,guide_approval=data.get('guideApproval'),cut_approval=data.get('cutApproval'),duplicate_approval=data.get('duplicateApproval'))}
     except CutReviewRequired as error:
         result={'ok':False,'error':str(error),'cutReview':error.review}
     except GuideReviewRequired as error:

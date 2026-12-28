@@ -161,9 +161,9 @@ function savePrefs(patch) {
 function installSettingsHelp() {
   const help = {
     'nesting-effort': ['Nesting effort', 'Quick finds a layout sooner. Best fit spends longer trying arrangements and may use less material. These are search budgets; preparation and checking take extra time. Your artwork, bleed, spacing and allowed turns stay the same. Try tighter fit keeps your best valid result.'],
-    'cut-preset': ['Names for unnamed cuts', 'PDF and AI cuts keep their original spot names and colors. These defaults are used when a cut has no spot name.'],
-    'thru-name': ['Through-cut default', 'Used when a through-cut has no spot name. Existing PDF and AI spot names and colors are preserved. This does not set blade depth.'],
-    'kiss-name': ['Kiss-cut default', 'Used when a kiss-cut has no spot name. Existing PDF and AI spot names and colors are preserved. This does not set blade depth.'],
+    'cut-preset': ['Printer cut names', 'Use the exact spot names your RIP recognizes as cuts. An unrecognized line may print as ink.'],
+    'thru-name': ['Through-cut default', 'Use the name your RIP expects for through cuts. This does not set blade depth. Existing PDF and AI spot names and colors are preserved when you choose Keep original names.'],
+    'kiss-name': ['Kiss-cut default', 'Use the name your RIP expects for kiss cuts. This does not set blade depth. Existing PDF and AI spot names and colors are preserved when you choose Keep original names.'],
     'generic-cut': ['If a cut type is missing', 'Choose how to treat lines named only CutContour in the next file you add. Ask me keeps you in control when the cut type is unclear.'],
     'hot-folder': ['Default print folder', 'The folder selected automatically when you save. Choose My computer to save somewhere else. A folder watched by your print software may start processing saved files.'],
     'printer': ['Printer label (optional)', 'A label for your shop setup. Changing it does not connect a printer or change print quality.'],
@@ -1022,7 +1022,7 @@ function renderActions() {
   $('material').disabled = busy || saving || !!presetEditor || !!illustratorHandoff || confirming;
   $('confirm-send').disabled = saving || busy || !!presetEditor;
   $('confirm-back').disabled = saving;
-  for (const id of ['save-name','save-format','save-destination']) $(id).disabled = saving;
+  for (const id of ['save-name','save-format','save-destination','save-cuts']) $(id).disabled = saving;
   $('start-over').disabled = saving || !!presetEditor;
   $('nest-width').disabled = busy || saving || !!presetEditor || confirming;
   $('sets').disabled = busy || saving || !!presetEditor || confirming;
@@ -1730,16 +1730,18 @@ async function lock(downloadOnly = false) {
       applyAutoBleed(art, current.job, current.result);
       artwork = EZNSVG.serialize(art);
     }
+    const mapping = cutMapping();
     const released = await api('/api/release', {
       id: current.id,
       artwork,
       map: EZNSVG.serialize(sheetMap(current)),
       autoBleedMm: autoBleedMm(),
       drawRegmarks: $('draw-marks').checked === true,
-      cutMapping: cutMapping(),
+      cutMapping: mapping,
       stagingFolder: downloadOnly ? '' : stagingPath(),
       downloadOnly
     });
+    if (current.job.outputProfile) current.job.outputProfile.cutMapping = mapping;
     current.released = true;
     current.sha256 = released.sha256;
     current.savedPath = released.savedPath || '';
@@ -1756,7 +1758,9 @@ function openConfirm() {
   const jobs = current.job.productionJobs || [];
   const sourceName = jobs[0]?.sourceFile || jobs[0]?.name || 'Print';
   const savedName = current.exportReceipt?.path?.split(/[\\/]/).pop()?.replace(/\.(pdf|zip)$/i, '');
-  $('save-name').value = current.downloadName || savedName || defaultPrintName(sourceName, jobs.length);
+  $('save-name').value = (current.downloadName || savedName || defaultPrintName(sourceName, jobs.length)).replace(/ - print only$/i, '');
+  delete $('save-name').dataset.beforeInk;
+  $('save-cuts').value = 'printer';
   $('save-destination').value = $('hot-folder').value.trim() ? 'folder' : localSave ? 'choose' : 'download';
   $('save-destination').querySelector('[value="folder"]').disabled = !$('hot-folder').value.trim();
   $('save-destination').querySelector('[value="choose"]').hidden = !localSave;
@@ -1790,8 +1794,53 @@ function defaultPrintName(sourceName, jobCount = 1) {
   return cleanPrintName(prefixed + (jobCount > 1 ? ' and ' + (jobCount - 1) + ' more' : ''));
 }
 
+function printOnlyName(name) {
+  const suffix = ' - print only';
+  const base = cleanPrintName(name.replace(/\.pdf$/i, '').replace(/(?: - print only)+$/i, ''));
+  return base.slice(0, 100 - suffix.length).trimEnd() + suffix;
+}
+
+function selectedCutMode() {
+  return $('save-format').value === 'pdf' && !$('save-cuts-row').hidden ? $('save-cuts').value : 'original';
+}
+
 function updateSaveChoice() {
-  const mode = $('save-destination').value;
+  const pdf = $('save-format').value === 'pdf';
+  const summary = current?.manifest?.cutSummary;
+  const operations = ['thru', 'kiss', 'contour'].filter(op => summary?.[op] > 0);
+  $('save-cuts-row').hidden = !pdf || !operations.length;
+  const cuts = selectedCutMode();
+  const note = $('save-cuts-note');
+  note.hidden = !operations.length || !current?.job?.documentSources;
+  if (!pdf) {
+    note.textContent = 'The ZIP keeps the original cut names.';
+  } else if (cuts === 'ink') {
+    note.textContent = 'No cutter data. Save this copy to your computer for printing only.';
+  } else if (cuts === 'original') {
+    note.textContent = 'Check that ONYX recognizes the original cut names before printing.';
+  } else {
+    const profile = current.job?.outputProfile?.cutMapping?.outputs || current.manifest.outputProfile?.cutMapping?.outputs;
+    const defaults = EZNCuts.defaults().outputs;
+    // The first save applies any settings edited after nesting. Later saves
+    // reuse the locked profile even if the shop changes its defaults.
+    const names = operations.map(op => {
+      const pending = !current.released && op !== 'contour' && $(op + '-name').value.trim();
+      return pending || profile?.[op]?.spot || defaults[op].spot;
+    });
+    note.textContent = 'Before printing, check that ONYX recognizes ' + names.join(' and ') + ' as cuts.';
+  }
+  const destination = $('save-destination');
+  destination.querySelector('[value="folder"]').disabled = cuts === 'ink' || !$('hot-folder').value.trim();
+  if (cuts === 'ink' && destination.value === 'folder') destination.value = 'download';
+  const input = $('save-name');
+  if (cuts === 'ink' && input.dataset.beforeInk === undefined) {
+    input.dataset.beforeInk = input.value;
+    input.value = printOnlyName(input.value);
+  } else if (cuts !== 'ink' && input.dataset.beforeInk !== undefined) {
+    input.value = input.value === printOnlyName(input.dataset.beforeInk) ? input.dataset.beforeInk : input.value.replace(/ - print only$/i, '');
+    delete input.dataset.beforeInk;
+  }
+  const mode = destination.value;
   $('save-name-row').hidden = mode === 'choose';
   $('save-location-note').textContent = mode === 'folder' ? $('hot-folder').value
     : mode === 'choose' ? '' : 'Your browser controls the download location.';
@@ -1835,7 +1884,13 @@ async function exportFile(forceDownload) {
   const mode = forceDownload === true ? 'download' : $('save-destination').value;
   const format = $('save-format').value;
   const pdf = format === 'pdf';
-  const base = cleanPrintName($('save-name').value.replace(pdf ? /\.pdf$/i : /\.zip$/i, ''));
+  const cutMode = selectedCutMode();
+  if (cutMode === 'ink' && mode === 'folder') {
+    status('Save a print-only PDF to your computer instead of the default print folder.', true);
+    return;
+  }
+  const base = cutMode === 'ink' ? printOnlyName($('save-name').value)
+    : cleanPrintName($('save-name').value.replace(pdf ? /\.pdf$/i : /\.zip$/i, ''));
   const name = base + (pdf ? '.pdf' : '.zip');
   saving = true;
   renderActions();
@@ -1857,11 +1912,11 @@ async function exportFile(forceDownload) {
       chosenPath = selection.path;
     }
     current.downloadName = base;
-    status(pdf ? 'Preparing your PDF with the original artwork and cut lines…' : 'Preparing your print pack…');
+    status(cutMode === 'ink' ? 'Preparing your print-only PDF…' : pdf ? 'Preparing your PDF with the original artwork and cut lines…' : 'Preparing your print pack…');
     if (!current.released) await lock(true);
     if (mode !== 'download' && !browserFile) {
       status('Saving…');
-      const request = {id: current.id, sha256: current.sha256, name: base, format, destination: mode, path: chosenPath,
+      const request = {id: current.id, sha256: current.sha256, name: base, format, cutMode, destination: mode, path: chosenPath,
         stagingFolder: mode === 'folder' ? stagingPath() : ''};
       let saved = await api('/api/export/save', request);
       if (saved.exists) {
@@ -1869,20 +1924,33 @@ async function exportFile(forceDownload) {
         saved = await api('/api/export/save', {...request, replaceSha256: saved.existingSha256});
         if (saved.exists) throw Error('The file changed. Choose Save again to review the replacement.');
       }
+      if (cutMode !== 'original' && saved.cutMode !== cutMode) {
+        throw Error('The shop PC did not confirm the cut settings. Do not print this file. Update Ez Nest and save again.');
+      }
       current.exportReceipt = {path: saved.path, destination: mode, format};
       current.downloadName = saved.path.split(/[\\/]/).pop().replace(/\.(pdf|zip)$/i, '');
       showSent();
       return;
     }
     const response = await fetch('/api/batch/' + current.id);
-    if (!response.ok) throw Error('The saved layout could not be downloaded. Try again.');
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw Error(error?.error || 'The saved layout could not be downloaded. Try again.');
+    }
     let bytes = await response.arrayBuffer();
     const hash = await sha256(bytes);
     if (current.sha256 && hash !== current.sha256) throw Error('The download does not match the locked layout.');
     if (pdf) {
-      const printResponse = await fetch('/api/print/' + current.id);
-      if (!printResponse.ok) throw Error('Save the complete print pack for this layout.');
+      const printResponse = await fetch('/api/print/' + current.id + '?cutMode=' + cutMode);
+      if (!printResponse.ok) {
+        const error = await printResponse.json().catch(() => null);
+        throw Error(error?.error || 'The PDF could not be prepared. Review the cut settings and try again.');
+      }
+      if (cutMode !== 'original' && printResponse.headers.get('X-EZ-Cut-Mode') !== cutMode) {
+        throw Error('The shop PC did not confirm the cut settings. Update Ez Nest before downloading.');
+      }
       bytes = await printResponse.arrayBuffer();
+      if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw Error('No valid PDF was returned. Save again.');
     }
     if (browserFile) {
       const writable = await browserFile.createWritable();
@@ -2353,6 +2421,7 @@ function renderCutLineNote() {
   $('cut-line-names').textContent = short($('thru-name').value) + ', ' + short($('kiss-name').value);
   $('custom-cut-names').hidden = $('cut-preset').value !== 'custom';
   $('cut-preset-summary').textContent = $('cut-preset').selectedOptions[0]?.textContent || 'Your cut names';
+  if (document.body.dataset.step === 'confirm' && !saving) updateSaveChoice();
 }
 
 function applyEzPreset(shop) {
@@ -2489,19 +2558,31 @@ async function saveSettings() {
 
 function reviewCutOutlines(file, review) {
   const dialog = $('cut-review'), pages = $('cut-review-pages'), choice = $('cut-review-operation');
+  const duplicate = review.kind === 'duplicate';
+  const accept = $('cut-review-accept');
   $('cut-review-file').textContent = file.name;
-  $('cut-review-summary').textContent = review.filledCount
-    ? review.filledCount === review.count
-      ? 'Found ' + review.count.toLocaleString() + ' sticker outlines on the cut layer. Check the edges, then choose how to cut them.'
-      : review.count.toLocaleString() + ' outlines, including ' + review.filledCount.toLocaleString() + ' from filled shapes on the cut layer. Check the edges and choose how to cut them.'
-    : review.count.toLocaleString() + ' closed outlines have no cut name. Check the highlighted lines, then choose how they should cut.';
-  choice.value = ''; $('cut-review-accept').disabled = true;
+  $('cut-review-title').textContent = duplicate ? 'Which cut should we keep?' : 'Are these the cut lines?';
+  const summary = $('cut-review-summary'), count = review.count.toLocaleString();
+  if (duplicate) {
+    summary.textContent = review.count === 1
+      ? 'The highlighted outline has both a through cut and a kiss cut. Choose one to keep.'
+      : `Each of the ${count} highlighted outlines has both a through cut and a kiss cut. Choose one type for all highlighted outlines.`;
+  } else {
+    summary.textContent = review.filledCount
+      ? review.filledCount === review.count
+        ? 'Found ' + count + ' sticker outlines on the cut layer. Check the edges, then choose how to cut them.'
+        : count + ' outlines, including ' + review.filledCount.toLocaleString() + ' from filled shapes on the cut layer. Check the edges and choose how to cut them.'
+      : count + ' closed outlines have no cut name. Check the highlighted lines, then choose how they should cut.';
+  }
+  accept.textContent = duplicate ? 'Keep selected cut' : 'Use these cut lines';
+  choice.value = ''; accept.disabled = true;
   pages.replaceChildren();
   for (const preview of review.pages) {
     const section = document.createElement('section'), svg = document.createElementNS(NS, 'svg');
     const title = document.createElement('h3'); title.textContent = 'Page ' + preview.page;
     svg.setAttribute('viewBox', preview.viewBox.join(' '));
-    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Artwork with proposed cut outlines highlighted');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', duplicate ? 'Outlines with both cut types highlighted' : 'Artwork with proposed cut outlines highlighted');
     const image = document.createElementNS(NS, 'image');
     ['x', 'y', 'width', 'height'].forEach((key, index) => image.setAttribute(key, preview.viewBox[index]));
     image.setAttribute('href', preview.image); svg.append(image);
@@ -2521,17 +2602,19 @@ function reviewCutOutlines(file, review) {
       const operation = choice.value;
       if (accepted && !['kiss', 'thru'].includes(operation)) return;
       dialog.removeEventListener('cancel', cancel); choice.onchange = null;
-      $('cut-review-cancel').onclick = null; $('cut-review-accept').onclick = null;
+      $('cut-review-cancel').onclick = null; accept.onclick = null;
       dialog.close(); pages.replaceChildren();
-      resolve(accepted ? {id:review.id, sourceHash:review.sourceHash, operation,
-        pages:review.pages.map(preview => preview.page)} : null);
+      if (!accepted) return resolve(null);
+      const approval = {id:review.id, sourceHash:review.sourceHash, operation};
+      if (!duplicate) approval.pages = review.pages.map(preview => preview.page);
+      resolve(approval);
     };
     const cancel = event => { event.preventDefault(); finish(false); };
-    choice.onchange = () => { $('cut-review-accept').disabled = !choice.value; pages.dataset.operation = choice.value; };
+    choice.onchange = () => { accept.disabled = !choice.value; pages.dataset.operation = choice.value; };
     pages.dataset.operation = '';
     dialog.addEventListener('cancel', cancel);
     $('cut-review-cancel').onclick = () => finish(false);
-    $('cut-review-accept').onclick = () => finish(true);
+    accept.onclick = () => finish(true);
     dialog.showModal(); $('cut-review-cancel').focus();
   });
 }
@@ -2609,7 +2692,7 @@ function showImportError(error) {
 // Retry only one known spot vs. one known layer, using the original spot.
 // No profile edits. Never infer a cut type from the display color.
 function conflictingCutLabel(request, error) {
-  if (request.cutApproval || request.guideApproval || error.cutReview || error.guideReview) return null;
+  if (request.cutApproval || request.duplicateApproval || request.guideApproval || error.cutReview || error.guideReview) return null;
   const match = /^Conflicting cut types for spot ([^/\r\n]+) on layer ([^/\r\n]+)\. Correct the shop mapping or source file\.$/.exec(error.message);
   if (!match) return null;
   const exact = (source, name) => request.cutMapping.rules.find(rule =>
@@ -2674,11 +2757,13 @@ async function importPdf(file, operation) {
     catch (error) {
       const conflict = conflictingCutLabel(request, error);
       if (conflict) return reviewCutLabel(file, request, conflict, error);
-      if (error.cutReview && !request.cutApproval) {
+      const duplicate = error.cutReview?.kind === 'duplicate';
+      const approvalKey = duplicate ? 'duplicateApproval' : 'cutApproval';
+      if (error.cutReview && !request[approvalKey]) {
         const approval = await reviewCutOutlines(file, error.cutReview);
         if (!approval) { const cancelled = Error('File not added. Cut review cancelled.'); cancelled.importCancelled = true; throw cancelled; }
-        request.cutApproval = approval;
-        status('Preparing the reviewed stickers…');
+        request[approvalKey] = approval;
+        status(duplicate ? 'Keeping the selected cut type…' : 'Preparing the reviewed stickers…');
       } else if (error.guideReview && !request.guideApproval) {
         const approval = await reviewGuides(file, error.guideReview);
         if (!approval) { const cancelled = Error('File not added. Guide review cancelled.'); cancelled.importCancelled = true; throw cancelled; }
@@ -3768,6 +3853,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('kiss-name').addEventListener('input', () => { matchCutPreset(); saveShop(); });
   $('auto-bleed').addEventListener('change', requestNest);
   $('save-destination').addEventListener('change', updateSaveChoice);
+  $('save-format').addEventListener('change', updateSaveChoice);
+  $('save-cuts').addEventListener('change', updateSaveChoice);
   $('folder-path').addEventListener('input', () => { $('folder-use').disabled = true; });
   $('folder-go').addEventListener('click', () => browseExportFolder($('folder-path').value.trim()));
   $('folder-path').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); browseExportFolder($('folder-path').value.trim()); } });
