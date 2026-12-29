@@ -147,9 +147,9 @@
     </section>
     <details id="settings-cuts" class="settings-section">
       <summary>Cut file compatibility<span id="cut-preset-summary" class="settings-summary-note">Standard cut names</span></summary>
-      <p id="cut-line-note" class="section-note">PDF and AI files keep their original cut names and colors. These defaults are only for unnamed cuts. Artwork and bleed stay unchanged. <span id="cut-line-names" hidden></span></p>
+      <p id="cut-line-note" class="section-note">Match these names to your print software. You can keep the original names when saving. Artwork and bleed stay unchanged. <span id="cut-line-names" hidden></span></p>
       <div class="fields">
-      <label class="wide">Defaults for unnamed cuts
+      <label class="wide">Printer cut names
         <select id="cut-preset">
           <option value="output" selected>Standard · CutContour</option>
           <option value="ln">LN · LNThru-cut / LNKiss-cut</option>
@@ -393,7 +393,7 @@
   </section>
   <aside class="job-panel" aria-label="Job controls">
     <h2 class="job-heading"><span><span class="step-number">1</span> Upload job</span><button id="upload-new-job" class="link" type="button" hidden>Upload new job</button></h2>
-    <p id="job-empty" class="hint">Add a print file to get started.</p>
+    <p id="job-empty" class="hint">Add a design file to get started.</p>
   <ul id="files" class="files" hidden></ul>
   <p id="draft-status" class="hint" role="status" hidden><span id="draft-message"></span> <button id="draft-retry" class="link" type="button" hidden>Retry</button></p>
   <details id="job-options" hidden><summary>Copies <span id="copies-summary"></span></summary><p class="hint">Repeat every piece in this job.</p><div class="quiet">
@@ -497,6 +497,14 @@
       <label class="wide">Save to<select id="save-destination"><option value="folder">Default print folder</option><option value="choose">My computer</option><option value="download">Browser download</option></select></label>
       <label class="wide" id="save-name-row">File name<input id="save-name" maxlength="100" autocomplete="off"></label>
       <label class="wide" id="save-format-row">File type<select id="save-format"><option value="pack">Complete print pack (.zip)</option><option value="pdf">Print file (.pdf)</option></select></label>
+      <label class="wide" id="save-cuts-row" hidden>Cut lines
+        <select id="save-cuts" aria-describedby="save-cuts-note">
+          <option value="printer">Use printer names</option>
+          <option value="original">Keep original names</option>
+          <option value="ink">Print only — no cut lines</option>
+        </select>
+      </label>
+      <span class="wide setting-field hint piece-detail" id="save-cuts-note" aria-live="polite" hidden></span>
     </div>
     <p id="save-location-note" class="hint"></p>
     <button id="confirm-send" class="primary" type="button">Save</button>
