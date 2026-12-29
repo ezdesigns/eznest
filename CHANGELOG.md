@@ -4,7 +4,7 @@
 
 - Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 keep the previous behavior until they install this fix.
 
-- Try the sample PDF in the README. Feedback can be saved locally. Opening the GitHub issue chooser no longer puts report contents or results in a URL.
+- Try the sample PDF in the README. Feedback can be saved locally and emailed to eznestby@ezdesignstx.com. Opening the GitHub issue chooser no longer puts report contents or results in a URL.
 - Windows setup explains that the optional community count is separate from OUTPUT account linking.
 
 ## 1.0.0-rc.12 (candidate)

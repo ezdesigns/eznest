@@ -371,6 +371,15 @@ class ShopDeployTests(unittest.TestCase):
             self.assertEqual(shop_deploy.issues_url(Path(folder)),
                              'https://github.com/ezdesigns/eznest/issues/new/choose')
 
+    def test_support_email_is_the_live_inbox_and_rejects_a_bad_override(self):
+        with patch.dict(os.environ, {'EZ_NEST_SUPPORT_EMAIL': ''}):
+            self.assertEqual(shop_deploy.support_email(), 'eznestby@ezdesignstx.com')
+            self.assertEqual(shop_deploy.SUPPORT_EMAIL, 'eznestby@ezdesignstx.com')
+        with patch.dict(os.environ, {'EZ_NEST_SUPPORT_EMAIL': 'not an email'}):
+            self.assertEqual(shop_deploy.support_email(), 'eznestby@ezdesignstx.com')
+        with patch.dict(os.environ, {'EZ_NEST_SUPPORT_EMAIL': 'shop@example.com'}):
+            self.assertEqual(shop_deploy.support_email(), 'shop@example.com')
+
     def test_release_links_follow_the_environment_and_need_no_token(self):
         self.assertNotIn('Authorization', shop_deploy._headers(shop_deploy.release_api(), ''))
         with patch.dict(os.environ, {

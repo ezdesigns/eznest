@@ -857,13 +857,17 @@ class WebMvpTests(unittest.TestCase):
                 with page.expect_download() as download:page.keyboard.press('Enter')
                 self.assertEqual(download.value.suggested_filename,'EZ-Nest-feedback.txt')
                 self.assertEqual(download.value.path().read_text(encoding='utf-8'),preview)
-                expect(page.locator('#feedback-dialog')).to_contain_text('issues are public')
-                expect(page.locator('#feedback-dialog')).to_contain_text('requires sign-in')
+                expect(page.locator('#feedback-dialog')).to_contain_text('eznestby@ezdesignstx.com')
+                expect(page.locator('#feedback-dialog')).to_contain_text('stays on your computer')
                 target = 'https://github.com/ezdesigns/eznest/issues/new/choose'
+                mailto = 'mailto:eznestby@ezdesignstx.com'
                 self.assertEqual(page.get_attribute('#report','href'),target)
+                self.assertEqual(page.get_attribute('#feedback-email','href'),mailto)
                 # Intercept navigation in this test page. Never send the test report.
                 page.evaluate('window.open = (...args) => { window.testReportTarget = args; }')
                 page.click('#feedback-send')
+                self.assertEqual(page.evaluate('window.testReportTarget'),[mailto,'_blank','noopener,noreferrer'])
+                page.click('#feedback-github')
                 self.assertEqual(page.evaluate('window.testReportTarget'),[target,'_blank','noopener,noreferrer'])
                 self.assertEqual(page.text_content('#feedback-preview'),preview)
                 self.assertFalse(json.load(urlopen(self.url()+'/api/state')).get('released'))

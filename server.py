@@ -43,7 +43,7 @@ from output_folder import OutputFolder, stage_pack
 from nesting import validate_request
 from shop_profiles import validate_profile, inspect_output
 from app_info import VERSION
-from shop_deploy import OUTPUT_NOTE, WARNING, approve_source_root, default_hot_folder, host_name, issues_url, lan_addresses, load_shop, output_network_status, output_status, peek_latest, pull_latest, save_shop, shop_name_allowed, updates_allowed, EZ_PRESET
+from shop_deploy import OUTPUT_NOTE, WARNING, approve_source_root, default_hot_folder, host_name, issues_url, lan_addresses, load_shop, output_network_status, output_status, peek_latest, pull_latest, save_shop, shop_name_allowed, support_email, updates_allowed, EZ_PRESET
 
 ROOT = Path(__file__).resolve().parent
 _STATIC_CACHE = {}
@@ -231,6 +231,7 @@ def shop_status():
         'hotFolder': saved['hotFolder'],
         'preset': EZ_PRESET,
         'issuesUrl': issues_url(WORK),
+        'supportEmail': support_email(),
         'runningLan': running,
         'restart': saved['lan'] != running,
         'lanWaiting': os.environ.get('EZ_NEST_LAN_WAITING') == 'pin' and not running,
@@ -666,6 +667,7 @@ class Handler(BaseHTTPRequestHandler):
             info['managedResult'] = installer_update.read_json(WORK/'updates'/'managed-result.json')
             info['notes'] = installer_update.current_notes(ROOT, VERSION)
             info['issuesUrl'] = issues_url(WORK)
+            info['supportEmail'] = support_email()
             if info.get('rollback'):
                 info['message'] = info['rollback'].get('reason') or info['message']
             elif info.get('applyOnRestart'):

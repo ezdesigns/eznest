@@ -2394,8 +2394,13 @@ function reportLink(shop) {
     const url = new URL(base);
     if (url.protocol !== 'https:' || url.username || url.password) return;
     $('report').href = url.toString();
-    $('feedback-send').textContent = url.hostname === 'github.com' ? 'Open GitHub' : 'Open report page';
+    if ($('feedback-github')) $('feedback-github').textContent = url.hostname === 'github.com' ? 'Open GitHub' : 'Open report page';
   } catch { /* Keep the link that shipped with the page. */ }
+  const email = shop && shop.supportEmail;
+  if (typeof email === 'string' && email.includes('@') && !/\s/.test(email) && $('feedback-email')) {
+    $('feedback-email').href = 'mailto:' + email;
+    $('feedback-email').textContent = email;
+  }
 }
 
 function showSetup(shop) {
@@ -4104,6 +4109,10 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   $('feedback-send').addEventListener('click', () => {
+    // The report remains local. A mailto link may appear in browser and server logs.
+    window.open($('feedback-email').href, '_blank', 'noopener,noreferrer');
+  });
+  $('feedback-github').addEventListener('click', () => {
     // The report remains local. A link may appear in browser and server logs.
     window.open($('report').href, '_blank', 'noopener,noreferrer');
   });
