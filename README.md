@@ -1,27 +1,26 @@
-# Ez Nest
+# eznest
 
-Ez Nest nests a print job on one shop computer and writes the finished file to a RIP hot folder. Designers use a browser. They do not install Ez Nest.
+**[Download the free preview](https://eznest.jeezlabs.io/#download)** · [Release notes and checksums](https://github.com/ezdesigns/eznest/releases) · [Report a bug](https://github.com/ezdesigns/eznest/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
-The shop host is a 64-bit PC running Windows 10 or Windows 11. Each designer PC only needs a browser. A RIP such as ONYX is optional. **Use Example shop preset** fills placeholder printer, cut names, and hot-folder paths that you replace with your own. The host does not need an Adobe account. A designer can drop in a PDF prepared in Illustrator. Width comes from the material. Length comes from the layout.
+Arrange designs on a roll, check the cut paths and save a print PDF. One Windows host holds the shop's material inventory. Designers open its address in a browser and have their own jobs. No OUTPUT account is required to nest.
 
-**Install.** On the host, download `eznest-setup.exe` and run it. It installs to `C:\Program Files\eznest`. During beta the installer is unsigned. If Windows SmartScreen appears, choose **More info**, then **Run anyway**, after you check the published `.sha256`. The steps are under [Install](#install) and [Windows warning screen](#windows-warning-screen).
+- **Trying it alone?** Use a Windows 10 or 11 x64 test PC. Keep network sharing off and save to a regular folder for the [first job](#first-run).
+- **Joining a shop?** Ask the host for the shop address and a one-use invite. Bookmark that address. [Designer guide](docs/employee-quick-start.md)
+- **Trying the Mac preview?** Use a spare Apple Silicon Mac running macOS 26 with synthetic files only. Check the [published release notes](https://github.com/ezdesigns/eznest/releases) for restrictions before installation.
 
-**Stock database.** `materials.sqlite3` stays on the host. Only the Ez Nest process on that PC may open it. Do not put it on an SMB share or copy it to a designer PC.
+The website lists the available installers. This branch may include unreleased fixes. An update requires a published build and installation on the host. It does not run when a code change merges.
 
-**Shop network.** The page stays on the host at `http://127.0.0.1:8765/` until you set a shop PIN and turn Shop network on. Other computers then open `http://SHOP-HOST:8765/` and enter that PIN once. The default is plain HTTP on port 8765. Anyone who can watch that LAN can copy a signed-in browser's session cookie. Local HTTPS is the recommended extra step. See [Security](SECURITY.md). Use a trusted private network. The installer firewall rule is the Private profile only, limited to the local subnet or the designer PC addresses you pass in. Keep port 8765 off the internet.
+**Before production** check dimensions, bleed and both cut operations in your RIP using a copy of the job. Validate a small test cut on your equipment. Use only files from trusted sources.
 
-**Uninstall.** Uninstall removes the program, the startup task, the `eznest-svc` account, and the firewall rule. `%ProgramData%\eznest` stays on the host, including `materials.sqlite3`. The RIP hot folder stays too. Details are under [Uninstall](#uninstall).
-
-**Data stays in the shop.** Artwork, nest files, and stock records stay on the host. The API allows nesting without OUTPUT. The home screen does not show a Connect to OUTPUT banner. Pair from Settings or the status dot when you want to. `output_remote.READY` defaults to false, and browser-approval routes stay closed. Connecting sends this computer's name and installation id once, then the app version on later check-ins. Activity sharing is a separate choice and stays off until **Enable sharing** on the host. See [OUTPUT pairing](docs/output-pairing.md).
+**Shop data** lives on the host. Only that host opens the stock database. Keep it off shared drives and use the same data folder when updating. See [Shop invitations](docs/shop-invitations.md), [Security](SECURITY.md) and [Privacy and telemetry](#privacy-and-telemetry).
 
 **Trademark.** Ez Nest is a project of EZ Designs. The software is [Apache-2.0](LICENSE). Third-party notices stay in [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/`.
 
-Current release version and channel are tracked in [version.json](version.json).
+The source version and channel are tracked in [version.json](version.json).
 
 [Code signing policy](docs/code-signing-policy.md) · [SignPath release setup](docs/signpath-release.md)
 
-Public nest-count sharing can be turned off during Windows installation or in
-Settings > Public nest counter. The local shop count keeps working either way.
+Builds with the public nest counter default to sharing a cumulative count, a random installation ID and a report version. Clear **Share our completed-nest total** during Windows setup or turn it off under **Settings → Public nest counter**. The local counter keeps working. [Installer privacy notice](installer/privacy.txt)
 
 [Shop setup walkthrough](docs/SHOP-SETUP-WALKTHROUGH.md) · [Designer quick start](docs/employee-quick-start.md) · [Host updates and rollout checks](docs/windows-updates.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributing](CONTRIBUTING.md)
 
@@ -29,8 +28,9 @@ Settings > Public nest counter. The local shop count keeps working either way.
 
 One Windows PC runs Ez Nest. The other computers only open a browser. The shop PC does not need Python or Git.
 
-1. Download `eznest-setup.exe` from the GitHub release, or from the Windows installer artifact if you are testing a build that is not released yet. Code â†’ Download ZIP is source, not the app.
-2. If `eznest-setup.exe.sha256` is beside it, compare that checksum with the file before you run it.
+1. Get the Windows installer and its matching checksum from the same [published release](https://github.com/ezdesigns/eznest/releases).
+2. Compare the SHA-256 before running it. If either file is missing or the checksum differs, stop. See [Windows verification](#windows-warning-screen).
+
 3. Close any older Ez Nest, including a build still using port 8765. `Stop EZ Nest.cmd` in the old folder does that.
 4. Run `eznest-setup.exe`. It installs to `C:\Program Files\eznest`. On the tasks page, **Desktop shortcut** starts checked. Clear it if you do not want the icon. The icon is created only when that task stays selected.
 5. Leave **Start eznest when Windows starts** on if this PC should be ready after a reboot. That task is named `eznest`. It runs as the local user `eznest-svc`, which is not an administrator. The task uses limited rights. The password is random and is not written into the Ez Nest folder.
@@ -38,7 +38,7 @@ One Windows PC runs Ez Nest. The other computers only open a browser. The shop P
 
 The desktop shortcut, when you leave that task selected, opens the browser. The startup task named `eznest` does not. It runs as the local user `eznest-svc`. Closing the browser leaves Ez Nest running. `Stop EZ Nest.cmd` in the install folder stops it.
 
-To turn shop network on or off after the first install, run setup again with the startup task. Set the shop PIN on this PC first. `-Lan 1` adds `--lan`. `-Lan 0` removes it.
+For a shared host, follow [Shops and invitations](docs/shop-invitations.md) before setup. A separate installation has its own inventory.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\eznest\install-shop.ps1" -DataDir "C:\ProgramData\eznest" -App "C:\Program Files\eznest\eznest.exe" -Lan 1 -StartAtBoot 1
@@ -67,18 +67,12 @@ That removes the program, the shortcuts the installer created, the `eznest` star
 
 ## First run
 
-The main entry `/` opens the upload, material, nest, and save workspace. Older `/?view=full` and `/?view=simple` links open that same screen; `/web` redirects to `/`. There is no Lite/Pro switch. Existing inventory and saved queue data are preserved.
+1. Open [eznest on this PC](http://127.0.0.1:8765/). For a solo test, choose **Use this PC for now** if offered. Start with an empty test job.
+2. Upload a small design with known cut paths. Choose a test material. Set the printable width to the usable width of the roll.
+3. Select **Quick**, then **Start nesting**. Confirm the expected piece count and preview.
+4. Choose **Review and save** and save a local copy using **My computer** or **Browser download**. Keep this first export outside any watched print folder. Leave material unconfirmed for a dry run.
 
-The first time the page opens, it asks for four things:
-
-- Hot folder, the RIP folder a save writes to
-- Printer name
-- Cut spot names, thru and kiss
-- Units
-
-**Use Example shop preset** fills placeholder values: Example printer, CutContour thru and kiss names, inches, and example hot-folder paths. Check **This PC holds the hot folder** when the folder is on this computer, and the preset uses `C:\RIP\Example RIP Input`. Leave it off and the preset uses `\\RIP\Example RIP Input`. You can type a different path. Nothing is connected until you save.
-
-After that, the page is one screen. Drop the day's files, set the quantity, choose **Review and save**, then **Save**.
+A shared shop uses one host. See [Shops and invitations](docs/shop-invitations.md) for setup and access recovery.
 
 | File | What Ez Nest needs |
 | --- | --- |
@@ -86,7 +80,7 @@ After that, the page is one screen. Drop the day's files, set the quantity, choo
 | AI | The same, saved with Create PDF Compatible File. If it cannot be read, the page says Save as PDF. |
 | SVG | A grouped piece with a clipping outline, a cut contour, or a path named `EZN_BOUNDARY`. |
 
-PDF and SVG do not share a batch. One batch holds 800 pieces. Width is the material. Length comes from the layout.
+PDF and SVG do not share a batch. Check [current import limits](import_limits.py) for this build. Width is the material. Length comes from the layout.
 
 If the save cannot see the hot folder or the share, the page says so and does not pretend the job was sent. Check the path, and that this PC can open the share. A hot folder on another PC is a share. This installer cannot change that share's permissions. On the RIP PC, the account that runs Ez Nest needs write access to the folder.
 
@@ -94,13 +88,17 @@ Leave colors as they are in the file. Set the printer ICC and registration marks
 
 ## Windows warning screen
 
-During beta, `eznest-setup.exe` is unsigned. Windows SmartScreen can say it protected your PC.
+Read the release-specific publisher information and [code signing policy](docs/code-signing-policy.md). An unsigned testing preview can show an unknown-publisher warning. Use a dedicated test PC and follow your shop's security policy.
 
-1. Download `eznest-setup.exe` and the published `eznest-setup.exe.sha256` beside it.
-2. Compare that checksum with the file before you run it. A mismatch means do not run the file.
-3. If SmartScreen appears, choose **More info**, then **Run anyway**.
+From the folder holding both files, use PowerShell to compare the installer with its published checksum.
 
-That screen is the unsigned-beta warning. It is not Ez Nest's own check. When update checks are on, a downloaded installer is kept only when its signed update manifest checks out and the file matches that manifest. Installing it is still a separate click.
+~~~powershell
+$actual = (Get-FileHash -LiteralPath .\eznest-setup.exe -Algorithm SHA256).Hash
+$expected = ((Get-Content -LiteralPath .\eznest-setup.exe.sha256 -Raw).Trim() -split '\s+')[0]
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $actual -ne $expected) { throw 'Installer checksum mismatch' }
+~~~
+
+A matching checksum verifies the downloaded bytes. Publisher trust and the signed update manifest are separate checks.
 
 ## Update
 
@@ -123,13 +121,13 @@ A public repository needs no token. For a private-repo mirror, set `EZ_NEST_GITH
 
 ## Report a problem
 
-**Report a problem** in the gear opens a GitHub issue with the version filled in. Write what you clicked and the words on screen. Do not attach customer artwork.
-
-If an update rolled back, include `helper.log` and leave customer files out of it.
+Choose **Feedback** in the app. Review the draft, then choose **Continue to GitHub** or **Save report**. You can also [open an issue](https://github.com/ezdesigns/eznest/issues/new/choose). Include the version, platform, expected result and steps to reproduce with synthetic data. GitHub issues are public. Leave out private artwork, names, paths, codes, logs and credentials. Follow [SECURITY.md](SECURITY.md) for private security reports.
 
 ## Privacy and telemetry
 
-Artwork, nests, and stock records stay on the shop host. The local API no longer requires an OUTPUT connection. The home screen does not show a Connect to OUTPUT banner, and nesting does not wait for one. Pair from Settings or the status dot. Browser-approval routes and stock-summary upload stay closed while `output_remote.READY` is false. Nesting does not upload artwork. Activity sharing stays **off** until the host opts in.
+The host processes the artwork locally. The optional community counter described above works independently of OUTPUT accounts and shop activity sharing. Turning it off stops future reports. Previously shared totals remain counted. [See what is sent](installer/privacy.txt).
+
+Nesting works offline. Activity sharing stays off until the host opts in. See [OUTPUT pairing](docs/output-pairing.md) for connection availability.
 
 A paired host, or `EZ_NEST_OUTPUT_UPLOADS=1` with `EZ_NEST_OUTPUT_TOKEN`, can turn on activity sharing with **Enable sharing** after a current OUTPUT check-in. `EZ_NEST_OUTPUT_UPLOADS=0`, including `--shop-test`, turns delivery off and does not by itself satisfy the connection. **Stop sharing** stops later activity sends. **Disconnect** removes the paired credential. Pair again from Settings or the status dot. Neither deletes records the service already accepted.
 
@@ -163,25 +161,11 @@ After pairing, the browser workspace stays open if OUTPUT is unreachable, for 14
 
 ## Shop network
 
-The default is this computer only: `http://127.0.0.1:8765/`.
-
-Shop network stays closed until a shop PIN is set on this computer and you start with `--lan`. The page is plain HTTP. Designer browsers enter the PIN once. They do not receive the host write token. Do not share this network with guest WiFi. Do not forward port 8765 to the internet. See [Security](SECURITY.md).
-
-1. On the shop computer, open Settings → **Shop PIN**. Enter 8 to 12 digits, or a passphrase of at least 10 characters with a letter, and save it. An older shorter PIN still signs in. Settings asks you to replace it.
-2. Choose Shop network in the installer on a fresh install (which adds `--lan` to the startup task named `eznest`), or start the app with `--lan`. `--lan` does not open the network until the PIN is saved. The Settings checkbox only shows that start flag. It is disabled because saving settings cannot turn the network on. The gear reports the running mode. After the first install, change the network with the `install-shop.ps1` command under [Install](#install).
-3. Restart Ez Nest. The gear then shows `http://<this-computer>:8765/web`. Other PCs open that address and enter the PIN. They choose **Log out** when finished. A session ends after 60 idle minutes, after 8 hours, or when the address changes. They do not install Ez Nest.
-4. The installer opens Windows Firewall for TCP 8765 on the private profile only, for `localsubnet` or the designer PC addresses in `-LanPeers`. It does not open a public profile.
-5. Recommended: create a certificate and start with `--tls-cert` and `--tls-key` (or `-TlsCert` and `-TlsKey` on `install-shop.ps1`). Designers then use `https://`. The commands are in [Security](SECURITY.md). HTTP remains the default when those are omitted. On HTTP, a person who can watch the shop LAN can copy a session cookie and reuse it until it expires.
-
-Only `--lan` opens a non-loopback listener, and only after the PIN exists. A saved preference alone cannot open it.
-
-`materials.sqlite3` stays on this computer. The host process is the only program that should open it. Do not put that file on a shared drive or an SMB share.
+By default, the host is local to this computer. For shared stock use [one Windows host and invitations](docs/shop-invitations.md). An existing PIN-based shop can continue to use its PIN. Keep the service on a trusted private network. Plain HTTP exposes sessions to anyone who can monitor that network. Use [local HTTPS](SECURITY.md) when possible and never forward the port to the internet.
 
 ## OUTPUT
 
-Connecting to OUTPUT is optional. First run opens create-a-shop or join-with-an-invite. Pair later from Settings or the status dot with a code from <https://output.jeezlabs.io/outpost/ez-nest>. Nesting, sending, and stock stay available without that connection. Designer PCs cannot pair. `output_remote.READY` defaults to false, and browser-approval routes stay closed. See [OUTPUT pairing](docs/output-pairing.md).
-
-**Enable sharing** is still optional and off until the host agrees. **Share capacity with the OUTPUT network** is a different opt-in, also off, and it does not send capacity or availability. Customer artwork stays on the host. The service address is documented under [Privacy and telemetry](#privacy-and-telemetry).
+[Join the OUTPUT waitlist](https://output.jeezlabs.io/waitlist) if you want to send work to a partner or take on work from other shops. Local nesting and inventory are independent of that waitlist. See [OUTPUT pairing](docs/output-pairing.md) for connected installations.
 
 ## Limits
 

@@ -1,20 +1,22 @@
 # Ez Nest for designers
 
-Ez Nest nests a print job and writes the finished file to the shop hot folder.
-It runs on one host PC. You use a browser.
+Ez Nest runs on one shop PC. Use a browser to nest a job, review the layout
+and save a PDF.
 
 ## Open the page
 
-Nothing to install on a designer PC. Open the address your admin gave you:
+Open the address your admin gave you, such as `http://SHOP-HOST:8765/`.
+Bookmark it and use the same browser profile each time. Nothing to install
+on the designer PC. Keep the host awake.
 
-`http://SHOP-HOST:8765/web`
+**First visit.** Enter your name and your own invitation code. It works once
+and expires in 15 minutes. Older shops without a shop name use their existing PIN.
 
-For a named shop, enter your name and the invitation from the host. Each code
-works once and expires after 15 minutes; every employee needs a separate code.
-Access stays in that browser for up to 30 days unless the host removes it.
-Logging out ends access, so ask for a new invitation to return. Older shops
-without a shop name still use their existing PIN. `SHOP-HOST` is the host
-computer's name. Keep that PC awake during the day.
+**Returning to a named shop.** Each visit renews your sign-in for a year.
+Closing the browser or restarting the host keeps it. If you see the join screen
+again, choose **Already joined? Restore access**, enter your name and click
+**Request access**. Leave the page open while the host confirms your existing
+membership. That reconnects you to your saved job.
 
 `materials.sqlite3` stays on the host. Do not copy it, and do not open it from a shared drive.
 
@@ -22,7 +24,7 @@ Everyone opens the same host address to share stock. Opening `localhost` on
 your own PC points to a different installation. The Inventory view refreshes
 about every ten seconds while visible; editing pauses the refresh. Stock use
 requires **Reserve for this job**, then **Confirm material used** after use.
-Take turns nesting: the host has one shared active job.
+Each member has a separate working job. Use your own sign-in to see your draft.
 
 The rolls most recently chosen by anyone in the shop appear first. Roll labels
 show both the physical width and the width you can print on. Choosing a roll
@@ -33,15 +35,15 @@ people or remove their access.
 
 ## Each job
 
-1. In Illustrator, build a PDF with layers named `print`, `thru-cut`, and
-   `kiss cut`. The kiss-cut layer name has a space. Keep your original file.
-2. Drop that PDF on the Ez Nest page. Pick the material. Wait for the preview.
-3. Check the pieces, the width, and the length. Choose **Review and save**.
-4. Leave **Save to** on the default print folder and choose **Save**. That
-   writes the file to the hot folder.
-5. Open ONYX and check that the job is there. A save means the file reached
-   the folder. It does not mean the job has printed. If this shop does not use
-   ONYX, check the RIP your admin named.
+1. Export a PDF with artwork, bleed and vector cut lines using the shop's cut
+   names. Keep your original file.
+2. Upload the PDF, choose the material, keep **In-house** selected and choose
+   the nesting effort. Click **Start nesting**.
+3. Check the pieces, cut lines, width and length. Choose **Review and save**.
+4. For a test, choose **Browser download** and save outside any watched print
+   folder. Open the PDF and check the result.
+5. For production, use **Default print folder** only when the shop has set up
+   that destination. Check the job in ONYX or your shop's RIP after saving.
 
 ## If the page will not load
 
@@ -60,15 +62,14 @@ browser after they say the host is back.
 
 ## Privacy
 
-Connecting to OUTPUT is optional. If this page says to ask the shop computer
-to connect to OUTPUT, choose **Skip** and keep nesting. Tell the person at
-that PC if they want this computer paired. They paste a pairing code there.
-You do not.
+You can nest and save without an OUTPUT account. The shop host manages any
+OUTPUT connection and activity sharing. Your working job stays in your
+workspace. On builds with sticker mixes, saving a mix shares its artwork
+with the shop.
 
-Your artwork, filenames, customer names, and stock stay on the host. Connecting
-sends the host computer's name, an installation id, and later the app version.
-Activity sharing is a separate choice on the host and stays off until they
-turn it on.
+On builds with a **Public nest counter**, the host can turn off reporting in
+Settings. Reporting sends the total, a random installation ID and a format
+version. No artwork or stock is included. Local counting continues either way.
 
 ## For the admin
 
@@ -95,9 +96,9 @@ existing employees again.
 program on that PC should open it. Do not put the data folder on a shared
 drive, and do not copy the database to a designer PC.
 
-**Unsigned installer.** Windows SmartScreen warns on an unsigned
-`eznest-setup.exe`. Choose **More info**, then **Run anyway**. Leave
-SmartScreen on for the rest of the PC.
+**Unsigned preview.** Compare the installer's SHA-256 with the checksum from
+the same [release](https://github.com/ezdesigns/eznest/releases) before running
+it. If it differs or Windows shows an unexpected warning, stop and ask the admin.
 
 **Firewall.** If Windows asks whether to allow eznest through the firewall,
 allow private networks only. When **Shop network** is checked, setup adds an
