@@ -42,12 +42,18 @@ def validate_request(job):
         validate_job(job)
         if groups or fills:
             validate_identity(job)
+    elif groups:
+        raise ValueError('Invalid production job list. Reload the job and try again.')
     for fill in fills:
-        limit = fill['maxSets']
+        if (not isinstance(fill, dict) or not isinstance(fill.get('source'), dict)
+                or not isinstance(fill.get('parts'), list)
+                or any(not isinstance(p, dict) or 'perSet' not in p for p in fill['parts'])):
+            raise ValueError('Invalid sticker fill identity.')
+        limit = fill.get('maxSets')
         if type(limit) is not int or not 1 <= limit <= cap:
             raise ValueError(f'Sticker fill limit must be 1–{cap} complete sets.')
         source = fill['source']
-        if source.get('role') != 'fill' or source['sets'] != limit:
+        if source.get('role') != 'fill' or source.get('sets') != limit:
             raise ValueError('Invalid sticker fill identity.')
         sample = {**job, 'parts': [{**p, 'quantity': p['perSet']} for p in fill['parts']],
                   'productionJobs': [{**source, 'sets': 1}]}

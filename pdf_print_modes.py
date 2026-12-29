@@ -112,15 +112,19 @@ def _render(pdf_bytes, manifest, mode):
         if mode == 'ink':
             sections.append(data[cursor:start])
             cursor = end
-    if (not actual or actual != Counter(counts) or set(used) != generated | set(split.values())
+    unused = generated - set(used)
+    if (not actual or actual != Counter(counts) or not set(used) <= generated | set(split.values())
+            or any(re.search(re.escape(k.encode('ascii')) + rb'(?=[\x00\t\n\f\r ()<>[\]{}/%]|$)', data) for k in unused)
             or data.count(b'\nS\n') != sum(actual.values())):
         raise ValueError(_INVALID)
-    if any(len(spaces[k]) != 4 or spaces[k][0] != '/Separation' for k in used):
+    if any(len(spaces[k]) != 4 or spaces[k][0] != '/Separation' for k in set(used) | unused):
         raise ValueError(_INVALID)
     if mode == 'printer':
         changes = _printer_names(spaces, used, outputs)
-        if not changes and not split:
+        if not changes and not split and not unused:
             return pdf_bytes
+        for key in unused:
+            del spaces[key]
         for key, name in changes.items():
             # The original space may also be referenced inside the artwork.
             # Replace only the generated cutter resource on this page.
@@ -132,7 +136,7 @@ def _render(pdf_bytes, manifest, mode):
     if mode == 'ink':
         if b'/EZCut' in clean:
             raise ValueError(_INVALID)
-        for key in used:
+        for key in generated:
             del spaces[key]
         for key in list(props):
             if re.fullmatch(r'/EZCutLayer[0-9]*', key):

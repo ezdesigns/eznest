@@ -749,19 +749,27 @@ def _closed_cut_key(path):
         c = after[-1]
         if (b[0]-a[0])*(c[1]-a[1]) != (b[1]-a[1])*(c[0]-a[0]):
             return False
-        return LineString([a, c]).contains(shapely.Point(b))
+        return (b[0]-a[0])*(c[0]-b[0]) + (b[1]-a[1])*(c[1]-b[1]) > 0
 
-    # Rotate at a corner first so the initial point can itself be redundant.
-    pivot = min(range(len(edges)), key=lambda i: edges[i][0])
-    ordered = []
-    for edge in edges[pivot:] + edges[:pivot]:
-        if ordered and redundant(ordered[-1], edge):
-            ordered[-1] = (ordered[-1][0], edge[-1])
-        else:
-            ordered.append(edge)
-    forward = tuple(ordered)
-    backward = tuple(edge[::-1] for edge in reversed(ordered))
-    return min(forward, backward)
+    # Rotate at every occurrence of the minimum vertex so both collinear start
+    # points and self-touching loops canonicalize identically.
+    min_pt = min(edge[0] for edge in edges)
+    best = None
+    for pivot, start_edge in enumerate(edges):
+        if start_edge[0] != min_pt:
+            continue
+        ordered = []
+        for edge in edges[pivot:] + edges[:pivot]:
+            if ordered and redundant(ordered[-1], edge):
+                ordered[-1] = (ordered[-1][0], edge[-1])
+            else:
+                ordered.append(edge)
+        forward = tuple(ordered)
+        backward = tuple(edge[::-1] for edge in reversed(ordered))
+        candidate = forward if forward < backward else backward
+        if best is None or candidate < best:
+            best = candidate
+    return best
 
 
 def prepare_duplicate_cuts(paths, resources, generic_spot, conflicts=None):

@@ -1,6 +1,7 @@
 """Local shop server. Loopback by default; the shop network is an explicit option."""
 import hashlib
 from zipfile import BadZipFile, ZipFile
+import zlib
 import json
 import os
 import secrets
@@ -782,7 +783,7 @@ class Handler(BaseHTTPRequestHandler):
                         content = print_export.pdf_content(archive, modes[0])
                 except ValueError as error:
                     return self.send(409, {'error': str(error)})
-                except BadZipFile:
+                except (BadZipFile, zlib.error):
                     return self.send(409, {'error': 'The saved layout is damaged. Review and freeze it again.'})
                 # Release the Windows file handle before the client receives the response.
                 filename = 'Print - print only.pdf' if modes[0] == 'ink' else 'Print.pdf'
