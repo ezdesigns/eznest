@@ -194,10 +194,113 @@ window.EZNShop = (() => {
     poll();
     button('Back', join);
   }
+  const materialKinds = ['vinyl', 'chrome', 'holographic', 'reflective', 'jersey', 'banner', 'paper', 'other'];
+  function canOfferWork() {
+    return session.localPC === true && session.shopIdentity?.created && session.outputLink?.canPair === true;
+  }
+  // This is a one-time, manually reviewed waitlist handoff. Never serialize a
+  // material record, shop identity, member list or a session into the link.
+  function offerRoll(material, kind) {
+    const profile = material?.profile;
+    if (!materialKinds.includes(kind) || !['in', 'cm', 'mm'].includes(profile?.unit)) return null;
+    const input = Number(profile.width);
+    const tenths = profile.unit === 'in' ? input * 10 : input * (profile.unit === 'mm' ? 100 : 1000) / 254;
+    if (!Number.isFinite(tenths) || tenths < 1 || tenths > 3000) return null;
+    // The inventory endpoint already subtracts outstanding reservations.
+    const mm = material.availableMm;
+    const feet = Number.isFinite(mm) && mm >= 0 ? Math.min(500, Math.floor(mm / 1524) * 5) : null;
+    return {kind, width: Math.floor(tenths) / 10, feet};
+  }
+  async function offerWork() {
+    if (!canOfferWork()) return;
+    const screen = recoveryScreen;
+    const [inventory, shop] = await Promise.all([request('/api/materials'), request('/api/shop-members')]);
+    if (screen !== recoveryScreen || !dialog.open || !canOfferWork()) return;
+    reset('Get work through OUTPUT');
+    dialog.scrollTop = 0;
+    const rolls = inventory.materials;
+    if (!rolls.length) {
+      node('p', 'Add a roll in Inventory to include materials in your waitlist request.', content);
+      button('Back', manage).focus();
+      return;
+    }
+    node('p', 'Join the waitlist for jobs that fit up to three of your rolls. Roll names stay in your shop.', content);
+    const list = node('div', '', content);
+    const rows = [];
+    const add = node('button', '+ Add roll', content); add.type = 'button'; add.onclick = addRow;
+    const count = shop.members?.length || 0;
+    const band = count === 1 ? '1' : count <= 5 ? '2-5' : count <= 10 ? '6-10' : '11+';
+    let team;
+    if (count) {
+      const label = node('label', '', content); label.className = 'team-offer-check';
+      team = node('input', '', label); team.type = 'checkbox';
+      node('span', 'Include linked member count (' + band.replace('-', '–') + ')', label);
+      team.onchange = preview;
+    }
+    const summary = node('section', '', content); summary.className = 'team-offer-preview';
+    node('h3', 'What OUTPUT will see', summary);
+    const details = node('div', '', summary); details.setAttribute('aria-live', 'polite');
+    node('p', 'This one-time link may appear in browser history. Review and submit on OUTPUT. No ongoing sync.', content);
+    const actions = node('div', '', content); actions.className = 'team-offer-actions';
+    button('Back', manage, actions);
+    const next = button('Continue to OUTPUT', () => {
+      const data = preview();
+      if (!data || !canOfferWork()) return;
+      const fragment = encodeURIComponent(JSON.stringify(data));
+      window.open('https://output.jeezlabs.io/waitlist#eznest=' + fragment, '_blank', 'noopener,noreferrer');
+    }, actions, true);
+    function preview() {
+      const selected = new Set(rows.map(row => row.roll.value));
+      const chosen = rows.map(row => offerRoll(rolls[row.roll.value], row.category.value));
+      const complete = chosen.every(Boolean) && selected.size === rows.length;
+      add.hidden = rows.length >= Math.min(rolls.length, 3);
+      add.disabled = next.disabled = !complete;
+      details.replaceChildren();
+      for (const [i, row] of rows.entries()) {
+        row.remove.hidden = rows.length < 2;
+        row.roll.setAttribute('aria-label', 'Roll ' + (i + 1));
+        row.category.setAttribute('aria-label', 'Material type ' + (i + 1));
+        row.remove.setAttribute('aria-label', 'Remove roll ' + (i + 1));
+        for (const option of row.roll.options) option.disabled = !!option.value && selected.has(option.value) && row.roll.value !== option.value;
+        const item = chosen[i];
+        if (item) {
+          const amount = item.feet === null ? 'Stock unknown' : item.feet ? item.feet + '+ ft free' : 'Under 5 ft free';
+          node('div', item.kind[0].toUpperCase() + item.kind.slice(1) + ' · ' + item.width + ' in printable · ' + amount, details);
+        } else {
+          const invalid = row.roll.value && row.category.value;
+          node('div', invalid ? 'Choose a roll with a valid printable width.' : 'Choose a roll and material type.', details);
+        }
+      }
+      const data = {v: 1, rolls: chosen};
+      if (team?.checked) {
+        data.team = band;
+        node('div', 'Linked members · ' + band.replace('-', '–'), details);
+      }
+      return complete ? data : null;
+    }
+    function addRow() {
+      if (rows.length >= Math.min(rolls.length, 3)) return;
+      const group = node('div', '', list); group.className = 'team-offer-row';
+      const roll = node('select', '', group), category = node('select', '', group);
+      node('option', 'Choose roll', roll).value = '';
+      rolls.forEach((entry, i) => { node('option', entry.profile['preset-name'], roll).value = String(i); });
+      node('option', 'Material type', category).value = '';
+      for (const kind of materialKinds) node('option', kind[0].toUpperCase() + kind.slice(1), category).value = kind;
+      roll.onchange = category.onchange = preview;
+      const remove = button('×', () => {
+        rows.splice(rows.indexOf(row), 1); group.remove(); preview(); rows[0].roll.focus();
+      }, group);
+      const row = {roll, category, remove};
+      rows.push(row);
+      preview(); roll.focus();
+    }
+    addRow();
+  }
   async function manage() {
     reset(session.shopIdentity?.name || 'Your shop');
     node('p', 'Everyone in this shop uses the same materials.', content);
     const shop = await request('/api/shop-members');
+    if (canOfferWork()) button('Get work through OUTPUT', offerWork).id = 'team-offer-work';
     node('h3', 'People', content);
     if (!shop.members?.length) node('p', 'No one has joined yet.', content);
     for (const member of shop.members || []) {
