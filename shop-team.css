@@ -13,6 +13,25 @@
 #shop-team-dialog code { display: block; padding: 12px; background: #eff5fc; overflow-wrap: anywhere; }
 #shop-team-dialog .team-person { display: flex; align-items: center; flex-wrap:wrap; justify-content: space-between; gap: 8px 12px; padding:8px 0; border-bottom:1px solid var(--workbench-line); overflow-wrap:anywhere; }
 #shop-team-dialog .team-person button { flex-shrink: 0; }
+#shop-team-dialog #team-offer-work { color:#075cbf; border-color:#b7d3f9; font-weight:600; margin:0; }
+#shop-team-dialog:has(.team-offer-actions) [role=status]:empty { display:none; }
+#shop-team-dialog:has(.team-offer-actions) h2 { margin-bottom:10px; }
+#shop-team-dialog:has(.team-offer-actions) p { margin-bottom:10px; line-height:1.45; }
+#shop-team-dialog .team-offer-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto; gap:8px; margin:8px 0; }
+#shop-team-dialog .team-offer-row button { width:44px; margin:0; font-size:20px; padding:0; }
+#shop-team-dialog .team-offer-check { display:flex; gap:10px; align-items:center; margin:8px 0; min-height:44px; font-size:14px; cursor:pointer; }
+#shop-team-dialog .team-offer-check input { width:18px; height:18px; min-height:0; margin:0; flex-shrink:0; }
+#shop-team-dialog .team-offer-preview { margin:10px 0; background:#f0f6ff; color:#17385e; border-radius:10px; padding:12px; font-size:14px; line-height:1.55; }
+#shop-team-dialog .team-offer-preview h3 { font-size:14px; margin:0 0 4px; }
+#shop-team-dialog .team-offer-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+#shop-team-dialog .team-offer-actions button { margin:0; }
+#shop-team-dialog .team-offer-actions .primary:enabled { background:#065dcc; border-color:#065dcc; }
+@media (max-width: 465px) {
+  #shop-team-dialog .team-offer-row { grid-template-columns:minmax(0,1fr) auto; margin-bottom:16px; }
+  #shop-team-dialog .team-offer-row button { grid-column:2; grid-row:1; }
+  #shop-team-dialog .team-offer-row select:nth-child(2) { grid-column:1/-1; }
+  #shop-team-dialog .team-offer-actions { flex-direction:column-reverse; }
+}
 #shop-team-dialog .team-recovery { border-bottom:1px solid var(--workbench-line); padding:12px 0; overflow-wrap:anywhere; }
 #shop-team-dialog .team-recovery-actions { display:flex; flex-wrap:wrap; gap:8px; }
 #shop-team-dialog .team-recovery-actions button { margin-right:0; }
