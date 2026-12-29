@@ -34,6 +34,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check Python/JS syntax and run Node tests
+        run: python tools/run_fast_checks.py
       - name: Install engine dependencies
         run: python -m pip install -r requirements.txt
       - name: Install the web page test browser driver
@@ -43,42 +45,14 @@ jobs:
       # Dependency audit, run locally while Actions billing is blocked:
       # python -m pip install pip-audit
       # python -m pip-audit -r requirements.txt
-      - name: Check interface syntax
-        run: |
-          node --check startup.js
-          node --check queue-app.js
-          node --check production-features.js
-          node --check layout-comparison.js
-          node --check cut-mapping.js
-          node --check web.js
-          node --check browser-crypto.js
-          node --check shop-team.js
-          node --check tester-results.js
-      - name: Test savings and feedback privacy
-        run: node tests/test_tester_results.cjs
-      - name: Test queue and physical units
-        run: |
-          node tests/test_queue.cjs
-          node tests/test_browser_crypto.cjs
-      - name: Test shop profiles
-        run: node tests/test_shop_profiles.cjs
-      - name: Test cut mappings and profile sharing
-        run: node tests/test_cut_mapping.cjs
-      - name: Test production-file queue and presets
-        run: |
-          node tests/test_production_features.cjs
-          node tests/test_local_evidence.cjs
-          node tests/test_layout_comparison.cjs
-      - name: Test legacy boundary policy
-        run: node tests/test_boundaries.cjs
-      - name: Test Illustrator pilot bridge
-        run: node tests/test_illustrator_bridge.cjs
       - name: Test the shop install and uninstall scripts
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -File tests/test_shop_scripts.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pwsh -NoProfile -File tests/test_signpath_verifier.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the administrator update helper without system changes
         shell: pwsh
         run: pwsh -NoProfile -File tests/test_update_helper.ps1
