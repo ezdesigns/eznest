@@ -23,6 +23,7 @@ def seed(data):
     nest_counter.record(data, 'a' * 32)
     nest_counter.record(data, 'b' * 32, 'a' * 32)
     nest_counter.record(data, 'c' * 32)
+    nest_counter.set_sharing(data, False)
     shop = members.create(data, 'Installer acceptance shop')
     joined = members.join(data, members.invite(data)['code'], 'Test designer', 'fixture')
     revoked = members.join(data, members.invite(data)['code'], 'Removed designer', 'fixture')
@@ -48,8 +49,16 @@ def seed(data):
     return {'shop': shop['id'], 'member': joined['member'], 'token': joined['token'],
             'revokedToken': revoked['token'], 'inventory': inventory.read(data),
             'draft': job_drafts.public(workspace), 'counter': nest_counter.snapshot(data),
+            'sharing': nest_counter.sharing_enabled(data),
+            'consent': consent(data),
             'files': {str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest()
                       for p in workspace.rglob('*') if p.is_file()}}
+
+
+def consent(data):
+    with telemetry.database(data) as db:
+        row = db.execute('SELECT value FROM metadata WHERE key=?', ('output_consent',)).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def check(data, expected):
@@ -60,6 +69,10 @@ def check(data, expected):
     assert len(members.status(data, admin=True)['members']) == 1, 'Membership changed'
     assert inventory.read(data) == expected['inventory'], 'Stock or reservations changed'
     assert nest_counter.snapshot(data) == expected['counter'], 'Nest count or installation identity changed'
+    assert nest_counter.sharing_enabled(data) is False, 'Public nest counter opt-out changed'
+    assert expected.get('sharing') is False, 'Fixture did not record the public counter opt-out'
+    assert consent(data) == expected['consent'], 'OUTPUT activity-sharing preference changed'
+    assert expected['consent'] == {'enabled': False, 'revision': 1}, 'Fixture did not record the sharing opt-out'
     workspace = data / 'designers' / ('member-' + expected['member']['id'])
     assert job_drafts.public(workspace) == expected['draft'], 'Saved upload changed'
     for name, digest in expected['files'].items():
@@ -76,4 +89,4 @@ if __name__ == '__main__':
         check(directory, json.loads(Path(evidence).read_text(encoding='utf-8')))
     else:
         raise SystemExit('Unknown fixture action')
-    print('Synthetic shop, sign-in, stock, reservations and saved upload verified.')
+    print('Synthetic shop, sign-in, stock, reservations, saved upload, nest count and privacy choices verified.')

@@ -141,6 +141,13 @@ class WindowsBuildGuardTests(unittest.TestCase):
         self.assertIn('SYSTEM:(OI)(CI)F', lockdown)
         self.assertIn('Administrators:(OI)(CI)F', lockdown)
         self.assertIn('${Account}:(OI)(CI)M', lockdown)
+        upgrade = (build_windows.ROOT / 'tests' / 'test_upgrade_from_published.ps1').read_text(encoding='utf-8')
+        workflow = (build_windows.ROOT / '.github' / 'workflows' / 'windows-installer.yml').read_text(encoding='utf-8')
+        self.assertIn('github-hosted', upgrade)
+        self.assertIn('1.0.0-rc.11', upgrade)
+        self.assertIn('3e52a84b169eec5b7548bc4a749313966f3e5d0eb090feefe3494e992fc8eaba', upgrade)
+        self.assertIn('tests/test_upgrade_from_published.ps1', workflow)
+        self.assertNotIn('secrets.', workflow.split('published-upgrade:', 1)[1])
 
     def test_signpath_is_release_only_and_final_bytes_are_checked(self):
         workflow = (build_windows.ROOT / '.github/workflows/windows-installer.yml').read_text(encoding='utf-8')
