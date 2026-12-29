@@ -3,6 +3,14 @@
 window.EZNShop = (() => {
   let session, dialog, heading, content, message, done, closeButton;
   let touring = false;
+  // Public interest links never attach a shop, job, account or session.
+  const waitlistUrl = 'https://output.jeezlabs.io/waitlist?from=eznest-app';
+  function waitlistLink(parent, text) {
+    const link = node('a', text, parent);
+    link.href = waitlistUrl; link.target = '_blank';
+    link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
+    return link;
+  }
   let recoveryTimer = null, recoveryScreen = 0;
   const node = (tag, text, parent) => {
     const item = document.createElement(tag);
@@ -71,6 +79,7 @@ window.EZNShop = (() => {
     heading.append(document.createTextNode(' '));
     node('span', 'eznest', heading).className = 'tour-brand';
     closeButton.setAttribute('aria-label', 'Close welcome');
+    node('p', 'Nest for free. No account needed.', content);
     const steps = node('ol', '', content); steps.className = 'tour-steps';
     steps.setAttribute('role', 'list');
     const stepIcons = [
@@ -83,15 +92,14 @@ window.EZNShop = (() => {
       const icon = node('img', '', item); icon.src = '/' + artwork; icon.alt = ''; icon.width = 36; icon.height = 36;
       node('span', title, item);
     }
-    const pitch = node('section', '', content); pitch.className = 'tour-output-pitch';
-    const pitchTitle = node('h3', '', pitch);
-    node('span', '🤑', pitchTitle).setAttribute('aria-hidden', 'true');
-    node('span', 'Want to earn more?', pitchTitle);
-    node('p', 'Check out OUTPUT. Take on more jobs without buying more equipment. You keep the customer. Or get paid to print for other shops.', pitch);
     const actions = node('div', '', content); actions.className = 'tour-actions';
-    node('p', 'Your shop’s nest count stays here. Public count sharing can be turned off in Settings. No files, customer details or inventory are shared.', content).className = 'team-counter-note';
-    button('Continue', endTour, actions).id = 'tour-next';
-    const link = node('a', 'Use OUTPUT', actions); link.id = 'tour-output-link'; link.href = 'https://output.jeezlabs.io/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
+    button('Continue', endTour, actions, true).id = 'tour-next';
+    node('p', 'If enabled, the public counter receives only your nest total and a random ID. Turn sharing off in Settings.', content).className = 'team-counter-note';
+    const pitch = node('section', '', content); pitch.className = 'tour-output-pitch';
+    node('h3', 'Need a print partner? Want more jobs?', pitch);
+    node('p', 'Join the OUTPUT waitlist to find help with overflow jobs or get paid to print for other shops.', pitch);
+    const link = waitlistLink(pitch, 'I’m in ↗'); link.id = 'tour-output-link';
+    link.setAttribute('aria-label', 'I’m in — open the OUTPUT waitlist');
     heading.tabIndex = -1; heading.focus({preventScroll:true}); dialog.scrollTop = 0;
   }
   function showTour() {
@@ -221,6 +229,7 @@ window.EZNShop = (() => {
     const rolls = inventory.materials;
     if (!rolls.length) {
       node('p', 'Add a roll in Inventory to include materials in your waitlist request.', content);
+      waitlistLink(content, 'Join without adding rolls ↗');
       button('Back', manage).focus();
       return;
     }
@@ -247,8 +256,9 @@ window.EZNShop = (() => {
       const data = preview();
       if (!data || !canOfferWork()) return;
       const fragment = encodeURIComponent(JSON.stringify(data));
-      window.open('https://output.jeezlabs.io/waitlist#eznest=' + fragment, '_blank', 'noopener,noreferrer');
+      window.open(waitlistUrl + '#eznest=' + fragment, '_blank', 'noopener,noreferrer');
     }, actions, true);
+    waitlistLink(content, 'Join without adding rolls ↗');
     function preview() {
       const selected = new Set(rows.map(row => row.roll.value));
       const chosen = rows.map(row => offerRoll(rolls[row.roll.value], row.category.value));
@@ -422,5 +432,5 @@ window.EZNShop = (() => {
     pending.then(() => { refreshCounter(); setInterval(refreshCounter, 10000); });
     return pending;
   }
-  return {start, showTour};
+  return {start, showTour, waitlistUrl};
 })();

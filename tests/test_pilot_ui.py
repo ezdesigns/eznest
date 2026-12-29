@@ -93,7 +93,7 @@ class PilotUiTests(unittest.TestCase):
                     expect(page.locator('#max-output-dialog')).to_have_class('output-brand')
                     expect(page.locator('#max-output-title')).to_contain_text('Let a partner print.')
                     self.assertNotIn('THANKS FOR USING',page.locator('#max-output-dialog').inner_text())
-                    expect(page.locator('#max-output-waitlist')).to_have_attribute('href','https://output.jeezlabs.io/waitlist')
+                    expect(page.locator('#max-output-waitlist')).to_have_attribute('href','https://output.jeezlabs.io/waitlist?from=eznest-app')
                     page.screenshot(path=str(test_web_mvp.SCREENSHOTS/f'pilot-waitlist-{width}.png'))
                     page.keyboard.press('Escape')
                     page.click('#settings-support > summary')
