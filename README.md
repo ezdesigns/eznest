@@ -34,7 +34,7 @@ One Windows PC runs Ez Nest. The other computers only open a browser. The shop P
 3. Close any older Ez Nest, including a build still using port 8765. `Stop EZ Nest.cmd` in the old folder does that.
 4. Run `eznest-setup.exe`. It installs to `C:\Program Files\eznest`. On the tasks page, **Desktop shortcut** starts checked. Clear it if you do not want the icon. The icon is created only when that task stays selected.
 5. Leave **Start eznest when Windows starts** on if this PC should be ready after a reboot. That task is named `eznest`. It runs as the local user `eznest-svc`, which is not an administrator. The task uses limited rights. The password is random and is not written into the Ez Nest folder.
-6. Leave **Shop network** off unless other PCs on this network will open the page. That choice is applied only on a fresh install. Leave **Check for app updates** unchecked. Update checks stay off until you also start Ez Nest with `EZ_NEST_UPDATES=1` and turn **Check for updates** on in Settings. See [Update](#update).
+6. Leave **Shop network** off unless other PCs on this network will open the page. That choice is applied only on a fresh install. Background update checks default to off until you turn **Automatically check for updates** on in Settings (unless `EZ_NEST_UPDATES=0` forces them off). See [Update](#update).
 
 The desktop shortcut, when you leave that task selected, opens the browser. The startup task named `eznest` does not. It runs as the local user `eznest-svc`. Closing the browser leaves Ez Nest running. `Stop EZ Nest.cmd` in the install folder stops it.
 
@@ -104,18 +104,15 @@ A matching checksum verifies the downloaded bytes. Publisher trust and the signe
 
 **Update** is in Settings, with **What's new** and **Report a problem**.
 
-Background update checks are **off** during beta. Ez Nest does not call GitHub, and does not read an update token, until both of these are true:
+Background update checks are **off** by default (`"updates": false` in `shop.json`). Ez Nest does not call GitHub, and does not read an update token, until you enable Settings → App updates → **Automatically check for updates** (which stores `"updates": true` in `shop.json`) and `EZ_NEST_UPDATES` is not `0`.
 
-1. Settings → App updates → **Check for updates**. That stores `"updates": true` in `shop.json`.
-2. The process that starts Ez Nest has `EZ_NEST_UPDATES=1`. The default, when the variable is unset, is off (`0`).
+Setting `EZ_NEST_UPDATES=0` (or running `--shop-test`) forces update checks off even when Settings is saved on. Leaving `EZ_NEST_UPDATES` unset obeys the saved `shop.json` preference; setting `EZ_NEST_UPDATES=1` alone does not turn checks on.
 
-The installer task **Check for app updates** only saves the Settings preference. You still set `EZ_NEST_UPDATES=1` for the account that runs Ez Nest, then restart. `--shop-test` forces checks off.
-
-When both are on, Ez Nest looks for a newer release at startup and every six hours. It downloads an installer only when the signed update manifest checks out and the file matches that manifest. For signed Program Files installations, **Install when finished** opens a separate helper and asks for Windows administrator approval. It waits for the current job to be sent or explicitly discarded, then installs and restarts the existing limited `eznest-svc` task. A failed startup restores the previous files. Settings, local activity and hot-folder contents stay in their existing locations.
+When enabled, Ez Nest looks for a newer release at startup and every six hours. It downloads an installer only when the signed update manifest checks out and the file matches that manifest. For signed Program Files installations, **Install when finished** opens a separate helper and asks for Windows administrator approval. It waits for the current job to be sent or explicitly discarded, then installs and restarts the existing limited `eznest-svc` task. A failed startup restores the previous files. Settings, local activity and hot-folder contents stay in their existing locations.
 
 Unsigned builds still require a manual installer upgrade. The managed helper requires a signed app and installer from the same certificate, the default data directory/port, and an existing limited startup task. See [update testing and recovery](docs/windows-updates.md).
 
-Pre-releases show up only when **Test channel** is on.
+Pre-releases show up only when Settings → App updates → Testing newer versions → **Include preview releases** is on.
 
 A public repository needs no token. For a private-repo mirror, set `EZ_NEST_GITHUB_TOKEN` on the process that runs Ez Nest, or on Windows store a generic credential named `eznest/github-token`. A token in `shop.json` or a `github-token` file is ignored. Delete an old `github-token` file if one is still in the data folder. The token is sent only to GitHub, and only while update checks are on. The release URL and the problem-report link can be changed without rebuilding. See [Contributing](CONTRIBUTING.md).
 
@@ -157,7 +154,7 @@ Never sent: artwork, files, filenames, customer names or contacts, job codes, ro
 
 Sharing capacity and availability with the OUTPUT network is a separate opt-in. It stays off and does not send that information. OUTPUT is pre-revenue. Money elsewhere in OUTPUT, when enabled, is Solana devnet test tokens. Ez Nest does not send a price.
 
-After pairing, the browser workspace stays open if OUTPUT is unreachable, for 14 days from the last successful check-in (`CHECK_IN_MAX_AGE_DAYS`). A banner shows after 3 days. A revoked credential shows **Connect to OUTPUT (optional)** on the next page load in a browser that has not chosen **Skip**. `EZ_NEST_DEV_NO_OUTPUT=1` works only with `--dev` on a source checkout and shows `DEV MODE: not connected to OUTPUT`. Installed builds ignore it. These connection states do not block API access; host, session, PIN, and host-only checks still apply.
+After pairing, the browser workspace stays open if OUTPUT is unreachable, for 14 days from the last successful check-in (`CHECK_IN_MAX_AGE_DAYS`). A banner shows after 3 days. A revoked credential shows the OUTPUT prompt (**Explore OUTPUT** / **Not now**) on the next page load in a browser that has not dismissed it. `EZ_NEST_DEV_NO_OUTPUT=1` works only with `--dev` on a source checkout and shows `DEV MODE: not connected to OUTPUT`. Installed builds ignore it. These connection states do not block API access; host, session, PIN, and host-only checks still apply.
 
 ## Shop network
 
