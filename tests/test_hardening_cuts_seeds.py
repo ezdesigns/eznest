@@ -45,7 +45,7 @@ class HardeningCutsSeedTests(unittest.TestCase):
             self.assertEqual(status, 409)
             self.assertIn('damaged', body['error'])
         finally:
-            helper.tearDown()
+            helper.doCleanups()
 
     def test_seed_sticker_only_rejects_orphan_and_malformed_production_or_fill_jobs(self):
         job, _ = fill_fixture()
