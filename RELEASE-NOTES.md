@@ -7,7 +7,7 @@ The latest published preview remains [rc.11](https://github.com/ezdesigns/eznest
 - Try the [two-panel sample](examples/eznest-first-nest.pdf?raw=1). Check for two through cuts and four kiss cuts before trying your own files.
 - Fill spare space with sticker mixes. Check the added quantities before saving.
 - Keep a shop-wide completed-nest total. On a new Windows installation, sharing the total and a random installation ID starts checked. Clear the setup checkbox or turn off **Settings → Public nest counter** to keep counting locally.
-- Save feedback locally. GitHub requires sign-in to post and issues are public. Leave out private details.
+- Save feedback locally, then email it to eznestby@ezdesignstx.com. Leave out private details.
 - Keep the existing host and data folder on upgrade. Check a copy of your work in your RIP before printing.
 
 [Current release checklist](docs/public-beta-launch.md) · [Change history](CHANGELOG.md)

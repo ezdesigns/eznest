@@ -1,6 +1,6 @@
 # eznest
 
-**[Download the free preview](https://eznest.jeezlabs.io/#download)** · [Release notes and checksums](https://github.com/ezdesigns/eznest/releases) · [Report a bug](https://github.com/ezdesigns/eznest/issues/new/choose) · [Contribute](CONTRIBUTING.md)
+**[Download the free preview](https://eznest.jeezlabs.io/#download)** · [Release notes and checksums](https://github.com/ezdesigns/eznest/releases) · [Support](mailto:eznestby@ezdesignstx.com) · [Report a bug](https://github.com/ezdesigns/eznest/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
 Arrange designs on a roll, check the cut paths and save a print PDF. One Windows host holds the shop's material inventory. Designers open its address in a browser and have their own jobs. No OUTPUT account is required to nest.
 
@@ -120,7 +120,7 @@ A public repository needs no token. For a private-repo mirror, set `EZ_NEST_GITH
 
 ## Report a problem
 
-Choose **Feedback** in the app, then **Review & save a copy**. **Save report** works locally without an account. **Open GitHub** opens the [issue chooser](https://github.com/ezdesigns/eznest/issues/new/choose) without sending your message, version or layout numbers. GitHub requires sign-in and issues are public. Copy only the details you want to share, such as version, platform, expected result and steps using synthetic data. Leave out private artwork, names, paths, codes, logs and credentials. Follow [SECURITY.md](SECURITY.md) for private security reports.
+Choose **Feedback** in the app, then **Review & save a copy**. **Save report** works locally without an account. **Email feedback** opens a message to [eznestby@ezdesignstx.com](mailto:eznestby@ezdesignstx.com) without attaching the report. Copy only the details you want to share, such as version, platform, expected result and steps using synthetic data. Leave out private artwork, names, paths, codes, logs and credentials. **Open GitHub** still opens the [issue chooser](https://github.com/ezdesigns/eznest/issues/new/choose) for a public report. GitHub requires sign-in and issues are public. Follow [SECURITY.md](SECURITY.md) for private security reports.
 
 ## Privacy and telemetry
 

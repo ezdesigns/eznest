@@ -43,6 +43,7 @@ These can be set without changing code. Environment variables win. A one-line fi
 | GitHub repository `owner/name` | `EZ_NEST_GITHUB_REPO` | `github-repo` |
 | Token, optional, private-repo mirrors only | `EZ_NEST_GITHUB_TOKEN`, or Windows credential `eznest/github-token` | not stored |
 | Report-a-problem link | `EZ_NEST_ISSUES_URL` | `issues-url` |
+| Support and feedback email | `EZ_NEST_SUPPORT_EMAIL` | not stored |
 | OUTPUT service origin | `EZ_NEST_OUTPUT_URL` | `outputUrl` in `shop.json` |
 | Dev mode label (source checkout only) | `EZ_NEST_DEV=1` or `--dev` | not stored |
 | Skip OUTPUT on a source checkout | `EZ_NEST_DEV_NO_OUTPUT=1` together with dev mode | not stored |

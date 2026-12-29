@@ -10,7 +10,7 @@ When enabled, eznest sends only a cumulative completed-nest total, a random inst
 OTHER CONNECTIONS
 If you choose to offer work capacity on the OUTPUT waitlist, you can review up to three materials, their printable widths, approximate free lengths and an optional team size range. Opening that preview can leave these values in browser history. OUTPUT saves them only if you include them when submitting the form. This does not link an account or start ongoing stock updates.
 
-OUTPUT account linking, activity sharing and stock sharing are separate choices. They stay off until enabled by the shop host. The app explains those transfers before you enable them. Viewing external websites or sending feedback opens a separate browser page; feedback does not include artwork.
+OUTPUT account linking, activity sharing and stock sharing are separate choices. They stay off until enabled by the shop host. The app explains those transfers before you enable them. Viewing external websites opens a separate browser page. Sending feedback opens your mail app for eznestby@ezdesignstx.com, or a public GitHub issue if you choose that instead. Feedback does not include artwork.
 
 Update checks are off by default. If enabled, eznest contacts GitHub for release information and downloads; GitHub receives normal request information such as your IP address. An update is installed only after approval. Existing privacy choices are preserved during updates.
 

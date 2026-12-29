@@ -53,8 +53,9 @@ For a safe demo, open the form, preview an example roll and leave without submit
 Start with a copy of a real job. Review piece count, dimensions, existing bleed,
 and cut names/colors in the exported PDF and the shop's RIP before printing.
 ONYX on the separate shop PC and physical cutting have not been certified by this
-launch preparation. Feedback should contain the version and error text; customer
-files stay private. Do not present illustrated savings as measured results.
+launch preparation. Send support and feedback to [eznestby@ezdesignstx.com](mailto:eznestby@ezdesignstx.com).
+Feedback should contain the version and error text; customer files stay private.
+Do not present illustrated savings as measured results.
 
 ## Nest 693 shop hotfix verification
 

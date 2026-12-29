@@ -497,6 +497,21 @@ def release_api(directory=None):
     return f'https://api.github.com/repos/{github_repo(directory)}/releases?per_page=20'
 
 
+SUPPORT_EMAIL = 'eznestby@ezdesignstx.com'
+
+
+def _email_ok(value):
+    if not isinstance(value, str) or not value or len(value) > 120 or any(char.isspace() for char in value):
+        return False
+    name, separator, domain = value.partition('@')
+    return bool(separator and name and '.' in domain and '/' not in value and '\\' not in value)
+
+
+def support_email():
+    raw = os.environ.get('EZ_NEST_SUPPORT_EMAIL', '').strip() or SUPPORT_EMAIL
+    return raw if _email_ok(raw) else SUPPORT_EMAIL
+
+
 def issues_url(directory=None):
     raw = os.environ.get('EZ_NEST_ISSUES_URL', '').strip() or _data_line(directory, 'issues-url')
     if raw and _https(raw):
