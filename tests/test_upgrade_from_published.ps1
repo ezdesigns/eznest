@@ -84,12 +84,10 @@ function Install-Setup([string]$Setup, [string]$LogName, [string]$Extra) {
   Get-Content -LiteralPath $log -Tail 20
   Assert ($process.ExitCode -eq 0) "Installer failed ($($process.ExitCode)): $LogName"
 }
-function Stop-InstalledShop {
-  $task = Get-ScheduledTask -TaskName eznest -ErrorAction SilentlyContinue
-  if ($task) {
-    Stop-ScheduledTask -TaskName eznest -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-  }
+function Start-InstalledShop([string]$Version) {
+  Enable-ScheduledTask -TaskName eznest | Out-Null
+  Start-ScheduledTask -TaskName eznest
+  Assert (Wait-ShopHealthy $Version (Join-Path $app 'eznest.exe') 120) "Installed $Version did not start as eznest-svc."
 }
 $candidate = Join-Path $root 'installer\Output\eznest-setup.exe'
 Assert (Test-Path -LiteralPath $candidate) 'Candidate installer is missing.'
@@ -108,7 +106,7 @@ try {
   $savedShop.updates = $false
   $savedShop.channel = 'stable'
   Write-LockedFile $shopFile ($savedShop | ConvertTo-Json)
-  Stop-InstalledShop
+  Stop-ShopTask
   $fixture = Join-Path $PSScriptRoot 'installed_shop_fixture.py'
   $python = (Get-Command python).Source
   $evidence = Join-Path $data 'acceptance-fixture.json'
@@ -116,7 +114,8 @@ try {
   $beforeShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
   Assert (-not $beforeShop.updates) 'Upgrade fixture must start with update checks off.'
   Install-Setup $candidate 'eznest-upgrade-candidate.log' '/EZUPDATE=1'
-  Assert (Wait-ShopHealthy $candidateVersion (Join-Path $app 'eznest.exe') 120) 'Candidate upgrade did not start as eznest-svc.'
+  # A maintenance install replaces files. The limited task stays stopped until it is started again.
+  Start-InstalledShop $candidateVersion
   $afterShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
   Assert (-not $afterShop.updates) 'Upgrade turned update checks back on.'
   Assert ($afterShop.channel -eq 'stable') 'Upgrade changed the saved update channel.'
@@ -125,9 +124,9 @@ try {
   $remembered = Read-LockedFile $evidence | ConvertFrom-Json
   $response = Invoke-WebRequest 'http://127.0.0.1:8765/api/session' -Headers @{Cookie=('eznest_member=' + $remembered.token)} -TimeoutSec 5
   Assert (($response.Headers['Set-Cookie'] -join ';').Contains('eznest_member=' + $remembered.token)) 'Upgraded host did not accept the original browser sign-in.'
-  Stop-InstalledShop
+  Stop-ShopTask
   Install-Setup $published 'eznest-rollback-rc11.log' '/EZUPDATE=1'
-  Assert (Wait-ShopHealthy $publishedVersion (Join-Path $app 'eznest.exe') 120) 'Rollback to rc.11 did not start as eznest-svc.'
+  Start-InstalledShop $publishedVersion
   $rolledShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
   Assert (-not $rolledShop.updates) 'Rollback turned update checks back on.'
   Assert ($rolledShop.channel -eq 'stable') 'Rollback changed the saved update channel.'
@@ -135,5 +134,5 @@ try {
   Write-Output "Published rc.11 upgrade to $candidateVersion and rollback to rc.11 preserved shop membership, inventory, saved jobs, privacy choices and nest count."
 } finally {
   $remaining = Get-ScheduledTask -TaskName eznest -ErrorAction SilentlyContinue
-  if ($remaining) { Stop-ScheduledTask -TaskName eznest -ErrorAction SilentlyContinue }
+  if ($remaining) { Stop-ShopTask }
 }
