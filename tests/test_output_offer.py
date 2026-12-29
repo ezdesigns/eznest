@@ -54,6 +54,8 @@ class OutputOfferTests(unittest.TestCase):
                 send = dialog.get_by_role('button', name='Continue to OUTPUT')
                 add = dialog.get_by_role('button', name='+ Add roll')
                 expect(send).to_be_disabled()
+                plain = dialog.get_by_role('link', name='Join without adding rolls')
+                expect(plain).to_have_attribute('href', 'https://output.jeezlabs.io/waitlist?from=eznest-app')
                 def choose(index, name, kind):
                     dialog.get_by_label(f'Roll {index}', exact=True).select_option(label=name)
                     dialog.get_by_label(f'Material type {index}', exact=True).select_option(kind)
@@ -63,7 +65,7 @@ class OutputOfferTests(unittest.TestCase):
                     tab = opened.value
                     tab.wait_for_load_state()
                     self.assertIsNone(tab.evaluate('window.opener'))
-                    self.assertEqual(visits[-1], ('https://output.jeezlabs.io/waitlist', None))
+                    self.assertEqual(visits[-1], ('https://output.jeezlabs.io/waitlist?from=eznest-app', None))
                     fragment = urlsplit(tab.url).fragment
                     self.assertTrue(fragment.startswith('eznest='))
                     tab.close()
@@ -101,6 +103,23 @@ class OutputOfferTests(unittest.TestCase):
                 self.assertFalse(dialog.locator('input[type=checkbox]').is_checked())
                 self.assertEqual(len(visits), 2)
                 self.assertEqual(material_inventory.read(server.WORK), before)
+                self.assertFalse(server.load_shop(server.WORK)['outputNetwork'])
+            finally:
+                browser.close()
+
+    def test_waitlist_needs_no_stock_or_shop_details(self):
+        from playwright.sync_api import sync_playwright, expect
+        with patch.dict(os.environ, {'EZ_NEST_OUTPUT_UPLOADS': ''}), sync_playwright() as pw:
+            browser = test_web_mvp.launch_browser(pw)
+            try:
+                page = browser.new_page()
+                page.goto(self.fixture.url())
+                page.click('#shop-team-open')
+                page.click('#team-offer-work')
+                link = page.get_by_role('link', name='Join without adding rolls')
+                expect(link).to_have_attribute('href', 'https://output.jeezlabs.io/waitlist?from=eznest-app')
+                expect(link).to_have_attribute('rel', 'noopener noreferrer')
+                expect(link).to_have_attribute('referrerpolicy', 'no-referrer')
                 self.assertFalse(server.load_shop(server.WORK)['outputNetwork'])
             finally:
                 browser.close()

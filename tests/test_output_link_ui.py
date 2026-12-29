@@ -101,7 +101,7 @@ class LinkBrowserTests(unittest.TestCase):
                 expect(page.locator('#output-dot')).to_have_attribute('title', 'Connect OUTPUT')
                 with context.expect_page() as popup:
                     page.click('#output-dot')
-                popup.value.wait_for_url('https://output.jeezlabs.io/waitlist')
+                popup.value.wait_for_url('https://output.jeezlabs.io/waitlist?from=eznest-app')
                 start.assert_not_called()
                 self.assertIsNone(popup.value.evaluate('window.opener'))
                 expect(page.locator('#setup-shop')).not_to_be_visible()
@@ -120,7 +120,7 @@ class LinkBrowserTests(unittest.TestCase):
                 page.goto(self.fixture.url() + '/web')
                 with context.expect_page() as popup:
                     page.click('#output-dot')
-                popup.value.wait_for_url('https://output.jeezlabs.io/waitlist')
+                popup.value.wait_for_url('https://output.jeezlabs.io/waitlist?from=eznest-app')
                 start.assert_not_called()
                 self.assertFalse(server.load_shop(server.WORK)['outputNetwork'])
                 # Only a confirmed check-in gets the blue state, not a pending or stale link.

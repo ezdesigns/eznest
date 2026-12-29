@@ -3,9 +3,6 @@ const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
 const PREF = 'eznest-placeholders';
 const PIECE_CAP = 5000;
-// Both partner-printing links. Point this at a waitlist page when OUTPUT publishes one.
-const OUTPUT_WEBSITE_URL = 'https://output.jeezlabs.io/';
-const OUTPUT_WAITLIST_URL = new URL('waitlist', OUTPUT_WEBSITE_URL).href;
 let token = '';
 let localSave = false;
 let choosingSaveLocation = false;
@@ -3765,8 +3762,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('telemetry-enable').addEventListener('click', () => changeOutputSharing(true));
   $('telemetry-stop').addEventListener('click', () => changeOutputSharing(false));
   dismissOnBackdrop($('settings'), () => { if (!$('save-settings').disabled) $('settings').close(); });
-  $('max-output-waitlist').href = OUTPUT_WAITLIST_URL;
-  $('max-output-learn').href = OUTPUT_WEBSITE_URL;
+  for (const id of ['max-output-waitlist', 'max-output-learn', 'output-explore', 'output-promo-reopen']) {
+    $(id).href = EZNShop.waitlistUrl;
+  }
   const choiceRow = document.querySelector('.output-modes');
   if (choiceRow && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
     const watchChoices = new IntersectionObserver(entries => {
@@ -4395,5 +4393,5 @@ renderCutLineNote();
 $('output-dot')?.addEventListener('click', event => {
   event.stopPropagation();
   const paired = ['connected', 'stale'].includes(outputLink?.state);
-  window.open(paired ? 'https://output.jeezlabs.io/outpost/ez-nest' : OUTPUT_WAITLIST_URL, '_blank', 'noopener,noreferrer');
+  window.open(paired ? 'https://output.jeezlabs.io/outpost/ez-nest' : EZNShop.waitlistUrl, '_blank', 'noopener,noreferrer');
 });
