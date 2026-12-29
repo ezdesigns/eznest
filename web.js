@@ -2395,9 +2395,9 @@ function reportLink(shop) {
   const base = (shop && shop.issuesUrl) || $('report').getAttribute('href');
   try {
     const url = new URL(base);
-    const version = (shop && shop.version) || $('app-version').textContent || '';
-    if (version) url.searchParams.set('version', version);
+    if (url.protocol !== 'https:' || url.username || url.password) return;
     $('report').href = url.toString();
+    $('feedback-send').textContent = url.hostname === 'github.com' ? 'Open GitHub' : 'Open report page';
   } catch { /* Keep the link that shipped with the page. */ }
 }
 
@@ -4106,9 +4106,8 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   $('feedback-send').addEventListener('click', () => {
-    const url = new URL($('report').href);
-    url.searchParams.delete('template'); url.searchParams.set('title', 'Tester feedback'); url.searchParams.set('body', feedbackText());
-    window.open(url.toString(), '_blank', 'noopener,noreferrer');
+    // The report remains local. A link may appear in browser and server logs.
+    window.open($('report').href, '_blank', 'noopener,noreferrer');
   });
   $('nesting-effort').addEventListener('change', () => {
     setNestingEffort($('nesting-effort').value);

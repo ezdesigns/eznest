@@ -14,7 +14,7 @@
 #define MyAppPublisher "EZ Designs"
 
 [Messages]
-FinishedLabel=Setup has finished installing eznest on this computer.%n%nOpen eznest to start nesting. Connecting to OUTPUT is optional: choose Skip for local use. Sharing stays off until you enable it.
+FinishedLabel=Setup has finished installing eznest on this computer.%n%nOpen eznest to start nesting. Choose Skip to use it without an OUTPUT account.%n%nPublic nest counts are a separate choice. Review it in Settings > Public nest counter.
 
 [Setup]
 AppId={{A7E2C1D4-9B55-4E18-8C3A-6F0E2B9D4A11}
@@ -44,7 +44,7 @@ UsePreviousTasks=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: "sharecount"; Description: "Share our completed-nest total for the public eznest counter (no artwork or inventory)"; GroupDescription: "Optional reporting; your local count works either way:"; Check: IsFreshInstall
+Name: "sharecount"; Description: "Share our completed-nest total and a random installation ID with the public eznest counter"; GroupDescription: "Optional reporting; your local count works either way:"; Check: IsFreshInstall
 Name: "startatlogin"; Description: "Start Ez Nest when I sign in to Windows"; GroupDescription: "Automatic startup:"; Check: IsFreshInstall
 Name: "startatboot"; Description: "Start eznest when Windows starts (shared shop host)"; GroupDescription: "Optional shop server; leave off for local use:"; Flags: unchecked
 Name: "lan"; Description: "Shop network (other PCs on this network)"; GroupDescription: "Shop server:"; Flags: unchecked

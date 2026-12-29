@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from contributor import locations, setup, ready, start_command
+from contributor import locations, setup, ready, start_command, check
 
 
 class ContributorTests(unittest.TestCase):
@@ -59,3 +59,17 @@ class ContributorTests(unittest.TestCase):
                 setup(paths)
                 self.assertEqual(run.call_count,count)
             self.assertFalse(paths['data'].exists())
+
+    def test_check_uses_auto_discovered_fast_checks_and_all_unit_ps1_scripts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve(); paths = locations(self.checkout(root, 'repo'), root / 'local')
+            invoked = []
+            with patch('contributor.shutil.which', side_effect=['/usr/bin/node', '/usr/bin/pwsh']), \
+                 patch('contributor.subprocess.check_output', side_effect=['v24.0.0\n', '7\n']), \
+                 patch('contributor.subprocess.run', side_effect=lambda cmd, **kw: invoked.append(cmd)):
+                check(paths)
+            self.assertIn(str(paths['root'] / 'tools' / 'run_fast_checks.py'), invoked[0])
+            self.assertEqual(invoked[2][1:4], ['-m', 'unittest', 'discover'])
+            ps1_cmds = [' '.join(c) for c in invoked if 'pwsh' in c[0]]
+            for script in ('tests/test_shop_scripts.ps1', 'tests/test_signpath_verifier.ps1', 'tests/test_update_helper.ps1'):
+                self.assertTrue(any(script in cmd for cmd in ps1_cmds), f'Missing {script} in {ps1_cmds}')

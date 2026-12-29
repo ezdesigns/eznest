@@ -12,7 +12,6 @@ Covers mechanically enforceable claims from:
 Each validator helper is paired with negative-control tests proving it catches
 synthetic violations before any corresponding prose is pruned.
 """
-import copy
 import inspect
 import json
 import os
@@ -751,6 +750,188 @@ class CspAndVersionSourceInvariantsTest(unittest.TestCase):
         hits = find_stale_version_copies('**1.0.0-rc.5** is the shop release candidate.', '1.0.0-rc.10', 'README.md')
         self.assertTrue(hits)
         self.assertEqual(find_stale_version_copies('See version.json for current version.', '1.0.0-rc.10', 'README.md'), [])
+
+
+_NATIVE_CMD_RE = re.compile(r'^(?:node|python|py|pwsh)\b', re.IGNORECASE)
+
+
+def validate_windows_shell_fail_fast(yaml_text, filename='<workflow>'):
+    """Detect Windows pwsh multi-command run blocks that silently mask native failures.
+
+    On windows-latest, GitHub Actions runs default `run:` steps under pwsh where
+    `$PSNativeCommandUseErrorActionPreference` defaults to `$false`. Multiple
+    sequential `node`/`python`/`pwsh` calls without `$PSNativeCommandUseErrorActionPreference = $true`
+    or an explicit `$LASTEXITCODE` guard after each non-final command will pass
+    if an earlier command fails and the last command succeeds.
+    """
+    violations = []
+    lines = yaml_text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if re.match(r'^(?:-\s+)?run:\s*[|>][+-]?\s*$', stripped):
+            run_line = i + 1
+            run_indent = len(line) - len(line.lstrip(' '))
+            block = []
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                if nxt.strip() and (len(nxt) - len(nxt.lstrip(' '))) <= run_indent:
+                    break
+                block.append((j + 1, nxt.strip()))
+                j += 1
+            strict_native = any(
+                re.search(r'\$PSNativeCommandUseErrorActionPreference\s*=\s*\$true', text, re.IGNORECASE)
+                for _, text in block
+            )
+            if not strict_native:
+                native_positions = [
+                    idx for idx, (_, text) in enumerate(block)
+                    if text and not text.startswith('#') and _NATIVE_CMD_RE.match(text)
+                ]
+                if len(native_positions) > 1:
+                    for pos_idx in range(len(native_positions) - 1):
+                        start = native_positions[pos_idx]
+                        end = native_positions[pos_idx + 1]
+                        between = '\n'.join(text for _, text in block[start + 1:end])
+                        if '$LASTEXITCODE' not in between:
+                            cmd_lineno, cmd_text = block[start]
+                            violations.append(
+                                f'{filename}:{cmd_lineno} (run block line {run_line}): '
+                                f'unguarded multi-command native call {cmd_text!r} can mask non-zero exit on Windows pwsh'
+                            )
+            i = j
+            continue
+        i += 1
+    return violations
+
+
+def find_missing_html_bundle_assets(root, html_files, static_names):
+    """Ensure every local script/stylesheet referenced by shipped HTML exists and is bundled."""
+    root = Path(root)
+    static_set = set(static_names)
+    violations = []
+    asset_re = re.compile(r'''(?:<script[^>]+src|<link[^>]+href)=["']/([^"']+\.(?:js|css))["']''')
+    for rel in html_files:
+        path = root / rel
+        if not path.is_file():
+            continue
+        for asset in asset_re.findall(path.read_text(encoding='utf-8')):
+            if not (root / asset).is_file():
+                violations.append(f'{rel}: referenced asset /{asset} does not exist on disk')
+            if asset not in static_set:
+                violations.append(f'{rel}: referenced asset /{asset} is missing from build_windows.STATIC')
+    return violations
+
+
+class HarnessAndCiParityInvariantsTest(unittest.TestCase):
+    def test_ci_workflow_runs_auto_discovered_fast_checks_before_slow_suite_and_fails_fast(self):
+        test_yml = (REPO_ROOT / '.github' / 'workflows' / 'test.yml').read_text(encoding='utf-8')
+        self.assertIn('python tools/run_fast_checks.py', test_yml)
+        self.assertLess(
+            test_yml.index('python tools/run_fast_checks.py'),
+            test_yml.index('unittest discover'),
+            'Fast syntax and Node checks must run before the slow Python/Playwright suite',
+        )
+        self.assertEqual(validate_windows_shell_fail_fast(test_yml, 'test.yml'), [])
+
+    def test_negative_control_windows_shell_fail_fast_validator_catches_silent_masking(self):
+        unsafe_wf = (
+            'jobs:\n'
+            '  windows:\n'
+            '    runs-on: windows-latest\n'
+            '    steps:\n'
+            '      - name: Check interface syntax\n'
+            '        run: |\n'
+            '          node --check web.js\n'
+            '          node --check tester-results.js\n'
+        )
+        hits = validate_windows_shell_fail_fast(unsafe_wf, 'unsafe.yml')
+        self.assertTrue(hits, 'Expected validator to flag unguarded multi-command node block')
+        safe_strict = unsafe_wf.replace(
+            '        run: |\n',
+            '        run: |\n          $PSNativeCommandUseErrorActionPreference = $true\n',
+        )
+        self.assertEqual(validate_windows_shell_fail_fast(safe_strict, 'safe-strict.yml'), [])
+        safe_guard = unsafe_wf.replace(
+            '          node --check web.js\n',
+            '          node --check web.js\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n',
+        )
+        self.assertEqual(validate_windows_shell_fail_fast(safe_guard, 'safe-guard.yml'), [])
+
+    def test_fast_checks_discovers_all_js_cjs_and_py_files_including_recent_tests(self):
+        sys.path.insert(0, str(REPO_ROOT / 'tools'))
+        try:
+            import run_fast_checks
+        finally:
+            sys.path.pop(0)
+        cjs = {p.as_posix() for p in run_fast_checks.discover_cjs_tests(REPO_ROOT)}
+        self.assertIn('tests/test_cut_label_review.cjs', cjs)
+        self.assertIn('tests/test_duplicate_cut_review.cjs', cjs)
+        self.assertEqual(
+            cjs,
+            {'tests/' + p.name for p in (REPO_ROOT / 'tests').glob('test_*.cjs')},
+        )
+        js = {p.as_posix() for p in run_fast_checks.discover_js_files(REPO_ROOT)}
+        for expected in (
+            'app.js',
+            'inventory-panel.js',
+            'material-profile.js',
+            'queue-core.js',
+            'queue-inventory.js',
+            'shop-profiles.js',
+            'svg-io.js',
+            'web.js',
+            'illustrator/bridge-core.js',
+            'tests/svg-tests.js',
+        ):
+            self.assertIn(expected, js)
+        py_files = {p.as_posix() for p in run_fast_checks.discover_python_files(REPO_ROOT)}
+        self.assertIn('tools/run_fast_checks.py', py_files)
+        self.assertIn('pdf_io.py', py_files)
+
+    def test_negative_control_fast_checks_catches_syntax_errors_and_never_masks_earlier_cjs_failure(self):
+        import contextlib
+        import io
+        import shutil
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node not installed')
+        sys.path.insert(0, str(REPO_ROOT / 'tools'))
+        try:
+            import run_fast_checks
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'tests').mkdir()
+            (root / 'bad.py').write_text('def broken(:\n', encoding='utf-8')
+            (root / 'bad.js').write_text('function broken( {\n', encoding='utf-8')
+            (root / 'tests' / 'test_01_fail.cjs').write_text('process.exit(1);\n', encoding='utf-8')
+            (root / 'tests' / 'test_02_pass.cjs').write_text('process.exit(0);\n', encoding='utf-8')
+            self.assertTrue(run_fast_checks.check_python_syntax(root))
+            self.assertTrue(run_fast_checks.check_js_syntax(root, node=node))
+            cjs_failures = run_fast_checks.run_cjs_tests(root, node=node)
+            self.assertEqual(len(cjs_failures), 1)
+            self.assertIn('tests/test_01_fail.cjs', cjs_failures[0])
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc = run_fast_checks.run_all(root=root, only='all', node=node, stream=out_buf)
+            self.assertEqual(rc, 1)
+            self.assertIn('tests/test_01_fail.cjs', err_buf.getvalue())
+
+    def test_shipped_html_assets_exist_and_are_bundled_in_build_windows_static(self):
+        import build_windows
+        html_files = ('web.html', 'index.html', 'production.html')
+        self.assertEqual(
+            find_missing_html_bundle_assets(REPO_ROOT, html_files, build_windows.STATIC),
+            [],
+        )
+        # Negative control: omitting a referenced script from STATIC must fail.
+        reduced = [name for name in build_windows.STATIC if name != 'web.js']
+        hits = find_missing_html_bundle_assets(REPO_ROOT, ('web.html',), reduced)
+        self.assertTrue(any('web.js' in h for h in hits))
 
 
 if __name__ == '__main__':

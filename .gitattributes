@@ -17,3 +17,4 @@ archive/jsx/host.jsx text eol=crlf
 *.ico binary
 *.crate binary
 *.bz2 binary
+*.pdf binary
