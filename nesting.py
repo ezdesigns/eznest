@@ -32,10 +32,15 @@ def validate_request(job):
     if fills and (not job.get('parts') or job.get('fillArea') == 'length') and job['settings'].get('maxLength') is None:
         raise ValueError('Enter a roll length to fill with stickers, or add required jobs and fill only their leftover space.')
     identities, codes, part_ids = set(), set(), set()
-    groups = list(job.get('productionJobs', []))
+    if fills and not isinstance(job.get('parts'), list):
+        raise ValueError('Add a job or use an empty parts list for sticker-only fill.')
+    groups = job.get('productionJobs', [])
+    if not isinstance(groups, list):
+        raise ValueError('Invalid production job list. Reload the job and try again.')
+    groups = groups.copy()
     if job.get('parts'):
         validate_job(job)
-        if groups:
+        if groups or fills:
             validate_identity(job)
     for fill in fills:
         limit = fill['maxSets']
@@ -73,6 +78,8 @@ def fill_stickers(job, result, budget=None, copy_limit=PIECE_CAP):
     started = time.monotonic()
     fills = job.get('fillJobs', [])
     resolved = copy.deepcopy(job)
+    # A sticker-only request may have no production list until its first set fits.
+    resolved.setdefault('productionJobs', [])
     resolved.pop('fillJobs', None)
     shapes = validate_result(job, result) if job.get('parts') else []
     settings = job['settings']
@@ -288,6 +295,7 @@ def refine_fill(job, resolved, result, budget):
         fill = eligible[0]
         trial_counts = {**counts, fill['source']['id']: counts[fill['source']['id']] + 1}
         trial = copy.deepcopy(job)
+        trial.setdefault('productionJobs', [])
         trial.pop('fillJobs', None)
         for f in job['fillJobs']:
             count = trial_counts[f['source']['id']]

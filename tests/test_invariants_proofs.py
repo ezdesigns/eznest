@@ -15,9 +15,6 @@ Each test documents its invariant verdict:
   - PROVEN: concise proof sketch referencing exact source lines + property check.
   - BROKEN -> FIXED: concrete minimal counterexample that violated the invariant on
     base commit abe5408, now fixed and locked with a generalized property test.
-  - BROKEN -> DOCUMENTED: concrete minimal counterexample in a hot-path file
-    intentionally not edited on this branch to avoid merge conflict; marked
-    @unittest.expectedFailure with exact 1-line surgical patch documented.
 """
 import io
 import json
@@ -104,20 +101,8 @@ class NestingInvariantsTests(unittest.TestCase):
             self.assertEqual(final['fillSummary'][0]['pieces'] % 2, 0)
             engine.validate_result(resolved, final)
 
-    @unittest.expectedFailure
-    def test_INV_NEST_2_BROKEN_DOCUMENTED_validate_request_allows_missing_production_jobs_with_fill_jobs(self):
-        """[BROKEN -> DOCUMENTED for @coordinator; not editing nesting.py to avoid conflict with eznest-perf-sub]
-        Implicit invariant: Any job accepted by `nesting.validate_request(job)` must not fail
-        with an unhandled `KeyError` or identity violation inside `nesting.fill_stickers`.
-        Counterexample on abe5408:
-          `job` with required `parts`, non-empty `fillJobs`, and omitted `productionJobs`
-          passes `validate_request` (nesting.py:35 only calls `validate_identity(job)` when
-          `groups` is truthy), then crashes `fill_stickers` at nesting.py:150 with
-          `KeyError: 'productionJobs'` (or fails `validate_identity(resolved)` at line 165 if
-          `productionJobs: []`).
-        Minimal surgical patch in nesting.py:35:
-          Change `if groups:` -> `if groups or fills:`
-        """
+    def test_INV_NEST_2_BROKEN_FIXED_required_parts_need_identity_before_filling(self):
+        """Reject an unowned required piece before the worker tries to add stickers."""
         job = {
             'materialId': 'mat1',
             'settings': {'width': 100, 'margin': 5, 'gap': 2, 'seconds': 1, 'rotations': [0], 'maxLength': 100},
@@ -129,8 +114,11 @@ class NestingInvariantsTests(unittest.TestCase):
                 'parts': [_rect('f1', 10, 10, quantity=1, source_job_id='fj1', per_set=1)],
             }],
         }
-        with self.assertRaises(ValueError):
-            nesting.validate_request(job)
+        for extra in ({}, {'productionJobs': []}, {'productionJobs': None}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, 'production job'):
+                nesting.validate_request({**job, **extra})
+        # Geometry-only requests still work without a production queue.
+        nesting.validate_request({**job, 'fillJobs': []})
 
 
 class SheetsInvariantsTests(unittest.TestCase):

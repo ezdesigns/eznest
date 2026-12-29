@@ -94,6 +94,25 @@ class FillTests(unittest.TestCase):
         self.assertEqual(payload['result']['usedLength'],100)
         self.assertEqual(payload['job']['productionJobs'][0]['sets'],3)
 
+    def test_sticker_only_builds_its_own_job_list_without_changing_request(self):
+        job, _ = fixture()
+        job.pop('productionJobs')
+        job['parts'] = []
+        fill = job['fillJobs'][0]
+        fill['maxSets'] = fill['source']['sets'] = 2
+        before = copy.deepcopy(job)
+        payload = run(job)
+        self.assertEqual(job, before)
+        self.assertEqual(len(payload['result']['placements']), 2)
+        self.assertEqual([group['id'] for group in payload['job']['productionJobs']], ['stickers'])
+        self.assertEqual(payload['job']['productionJobs'][0]['sets'], 2)
+        for parts in (None, {}, ''):
+            with self.subTest(parts=parts), self.assertRaisesRegex(ValueError, 'parts list'):
+                validate_request({**job, 'parts': parts})
+        job.pop('parts')
+        with self.assertRaisesRegex(ValueError, 'parts list'):
+            validate_request(job)
+
     def test_automatic_roll_length_keeps_stickers_in_required_job_length(self):
         job,result=fixture();job['settings']['maxLength']=None
         validate_request(job)
