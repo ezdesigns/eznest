@@ -67,6 +67,8 @@ That removes the program, the shortcuts the installer created, the `eznest` star
 
 ## First run
 
+**[Download the sample PDF](examples/eznest-first-nest.pdf?raw=1)** to try a job without using customer artwork. In a demo shop, try one copy on a 14-inch roll with 12 printable inches. Set full and remaining length to 25 ft (300 in). Choose **In-house** and **Quick**. Look for two panels, two through cuts and four kiss cuts. Stop before confirming material use.
+
 1. Open [eznest on this PC](http://127.0.0.1:8765/). For a solo test, choose **Use this PC for now** if offered. Start with an empty test job.
 2. Upload a small design with known cut paths. Choose a test material. Set the printable width to the usable width of the roll.
 3. Select **Quick**, then **Start nesting**. Confirm the expected piece count and preview.
@@ -121,11 +123,13 @@ A public repository needs no token. For a private-repo mirror, set `EZ_NEST_GITH
 
 ## Report a problem
 
-Choose **Feedback** in the app. Review the draft, then choose **Continue to GitHub** or **Save report**. You can also [open an issue](https://github.com/ezdesigns/eznest/issues/new/choose). Include the version, platform, expected result and steps to reproduce with synthetic data. GitHub issues are public. Leave out private artwork, names, paths, codes, logs and credentials. Follow [SECURITY.md](SECURITY.md) for private security reports.
+Choose **Feedback** in the app, then **Review & save a copy**. **Save report** works locally without an account. **Open GitHub** opens the [issue chooser](https://github.com/ezdesigns/eznest/issues/new/choose) without sending your message, version or layout numbers. GitHub requires sign-in and issues are public. Copy only the details you want to share, such as version, platform, expected result and steps using synthetic data. Leave out private artwork, names, paths, codes, logs and credentials. Follow [SECURITY.md](SECURITY.md) for private security reports.
 
 ## Privacy and telemetry
 
 The host processes the artwork locally. The optional community counter described above works independently of OUTPUT accounts and shop activity sharing. Turning it off stops future reports. Previously shared totals remain counted. [See what is sent](installer/privacy.txt).
+
+[Join the OUTPUT waitlist](https://output.jeezlabs.io/waitlist) to find partners or offer spare capacity. Shops offering production can choose up to three materials and an optional team size range. Review each printable width and approximate free length, then tick **Include this with my signup** only if you want to share the selection. A preview opened from eznest can leave those details in browser history. The waitlist does not reserve stock or send jobs.
 
 Nesting works offline. Activity sharing stays off until the host opts in. See [OUTPUT pairing](docs/output-pairing.md) for connection availability.
 

@@ -501,7 +501,7 @@ def issues_url(directory=None):
     raw = os.environ.get('EZ_NEST_ISSUES_URL', '').strip() or _data_line(directory, 'issues-url')
     if raw and _https(raw):
         return raw
-    return f'https://github.com/{github_repo(directory)}/issues/new?template=tester-problem.yml'
+    return f'https://github.com/{github_repo(directory)}/issues/new/choose'
 
 
 def repo_for_release(directory=None):

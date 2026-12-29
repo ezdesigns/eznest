@@ -352,6 +352,25 @@ class ShopDeployTests(unittest.TestCase):
             self.assertNotIn('https://', saved_text)
             self.assertIn('"outputUrl": ""', saved_text)
 
+    def test_installer_distinguishes_count_reporting_from_pairing(self):
+        installer = Path(__file__).resolve().parents[1] / 'installer'
+        script = (installer / 'eznest.iss').read_text(encoding='utf-8')
+        finished = next(line for line in script.splitlines() if line.startswith('FinishedLabel='))
+        task = next(line for line in script.splitlines() if line.startswith('Name: "sharecount"'))
+        self.assertIn('Settings > Public nest counter', finished)
+        self.assertNotIn('Sharing stays off', finished)
+        self.assertIn('random installation ID', task)
+        self.assertIn('IsFreshInstall', task)
+        self.assertNotIn('unchecked', task)
+        self.assertIn('starts checked', (installer / 'privacy.txt').read_text(encoding='utf-8'))
+
+    def test_report_uses_the_issue_chooser_without_prepopulating_fields(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            'EZ_NEST_ISSUES_URL': '', 'EZ_NEST_GITHUB_REPO': '',
+        }):
+            self.assertEqual(shop_deploy.issues_url(Path(folder)),
+                             'https://github.com/ezdesigns/eznest/issues/new/choose')
+
     def test_release_links_follow_the_environment_and_need_no_token(self):
         self.assertNotIn('Authorization', shop_deploy._headers(shop_deploy.release_api(), ''))
         with patch.dict(os.environ, {
