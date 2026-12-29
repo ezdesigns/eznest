@@ -205,11 +205,11 @@ window.EZNShop = (() => {
     if (!materialKinds.includes(kind) || !['in', 'cm', 'mm'].includes(profile?.unit)) return null;
     const input = Number(profile.width);
     const tenths = profile.unit === 'in' ? input * 10 : input * (profile.unit === 'mm' ? 100 : 1000) / 254;
-    if (!Number.isFinite(tenths) || tenths < 1 || tenths > 3000) return null;
+    if (!Number.isFinite(tenths) || tenths < 1 - 1e-9 || tenths > 3000 + 1e-9) return null;
     // The inventory endpoint already subtracts outstanding reservations.
     const mm = material.availableMm;
     const feet = Number.isFinite(mm) && mm >= 0 ? Math.min(500, Math.floor(mm / 1524) * 5) : null;
-    return {kind, width: Math.floor(tenths) / 10, feet};
+    return {kind, width: Math.min(300, Math.floor(tenths + 1e-9) / 10), feet};
   }
   async function offerWork() {
     if (!canOfferWork()) return;
@@ -218,7 +218,7 @@ window.EZNShop = (() => {
     if (screen !== recoveryScreen || !dialog.open || !canOfferWork()) return;
     reset('Get work through OUTPUT');
     dialog.scrollTop = 0;
-    const rolls = inventory.materials;
+    const rolls = inventory.materials || [];
     if (!rolls.length) {
       node('p', 'Add a roll in Inventory to include materials in your waitlist request.', content);
       button('Back', manage).focus();

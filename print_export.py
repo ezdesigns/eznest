@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import uuid
+import zlib
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -127,7 +128,7 @@ def export_content(package, name, kind, cut_mode='original'):
         try:
             with ZipFile(io.BytesIO(package)) as archive:
                 content = pdf_content(archive, cut_mode)
-        except BadZipFile:
+        except (BadZipFile, zlib.error):
             raise ValueError('The saved layout is damaged. Review and freeze it again.') from None
     return filename, content
 
