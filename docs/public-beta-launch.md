@@ -1,4 +1,6 @@
-# Free public testing launch — rc.11 candidate
+# Free public testing launch
+
+The [published rc.11 preview](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.11) is available for manual testing. The rc.12 candidate includes changes that are not in that download. Use an isolated test computer, including for the Apple Silicon Mac preview. Review the platform limits on the release page.
 
 ## What shops receive
 
@@ -11,13 +13,13 @@ separate opt-ins. Do not change an existing shop's data directory during an upda
 ## Updates
 
 Code changes do not immediately change installed shops. A versioned release must
-pass tests and installer acceptance, then be published. New Windows installs do
-not check for updates until the host opts in. Preview builds follow preview
+pass tests and installer acceptance, then be published. In the candidate, new Windows installs do
+not check for updates until the host opts in. The rc.11 preview has different defaults. Preview builds follow preview
 releases only after that opt-in; existing saved settings and explicit
 environment opt-outs are preserved. The host can check from Settings → App
 updates. Designers see a notice but cannot install on the host.
 
-The shop does not offer **Download update** for an unsigned preview. A notice
+The candidate does not offer **Download update** for an unsigned preview. A notice
 appears only when `update-manifest.json` verifies with the pinned public key.
 The installer hash in that manifest is what the download must match. The
 `.sha256` file next to the release is not that check. The release feed can be
@@ -31,39 +33,20 @@ browsers afterward. They do not reinstall or rejoin.
 A missing manifest is never permission to execute an installer. A bad signature
 never falls back to a manual preview. See [Update signing](update-signing.md).
 
-## Print Elsewhere
+## OUTPUT waitlist
 
-The app opens https://output.jeezlabs.io/waitlist without sending artwork, job
-names or nesting results. The form requests shop name and email. Joining is an
-expression of interest, not a print order, payment, or consent to share inventory.
+The [waitlist](https://output.jeezlabs.io/waitlist) is available without a linked account. Choose **Make work for other shops** or **Both** to add up to three materials. A shop can offer its printable widths, approximate unreserved lengths and an optional team size range. The profile starts unchecked. Only include it if the shop wants OUTPUT to suggest work. Joining does not send an order, start a live inventory feed or publish a listing.
 
-**Launch blocker observed 2026-12-09:** a synthetic POST to `/api/pilot` returned
-503 (`Couldn't confirm your request`). The page alone is not evidence that the
-waitlist works. OUTPUT's deployment owner must verify migration
-`supabase/migrations/0027_pilot_inquiries.sql`, function
-`public.pilot_inquiry_submit(jsonb)` and its service-role execute grant, and the
-server's SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY configuration. Never copy secret
-values into a chat or log. Check deployment logs privately for the exact failure.
-After correction, submit a clearly labeled synthetic shop with a non-deliverable
-example.invalid email, require HTTP 201 and the same UUID reference, retry the
-same submission to verify idempotency, and verify the browser success message.
-No customer data is needed.
+For a safe demo, open the form, preview an example roll and leave without submitting. Use the [sample PDF](../examples/eznest-first-nest.pdf?raw=1) for the nesting demo. Do not add a real material or confirm stock use on an active host.
 
-## Release gates
+## Launch checks
 
-- [x] Combine tested shop import and loading fixes (#109, #111, #118) with main's mask fix (#119).
-- [x] Focused update/startup/signature tests: 64 passed before version bump.
-- [ ] Full candidate CI and disposable Windows install/update/uninstall acceptance.
-- [ ] Published rc.11 assets and independently checked final SHA256.
-- [x] Owner approved unsigned rc.11 testing preview on 2026-12-09; manual installation only.
-- [ ] OUTPUT waitlist returns persisted success in production.
-- [ ] Landing deployed with the actual published version and verified download links.
-- [x] Installer maintenance acceptance preserves members, drafts and inventory. The isolated Nest 693 hotfix was applied to the live shop without moving its data folder.
-
-The repository's `docs/automatic-release.md` requires trusted signing for every
-release, including release candidates. Neither platform's remaining release gates
-are bypassed. Mac retains its separate signed/notarized acceptance
-requirements; Windows testing does not certify Mac compatibility.
+- [x] The public site links to rc.11 for Windows and Apple Silicon Mac. Both downloads matched their release checksums on 2026-12-29.
+- [x] The sample produced two panels, two through cuts and four kiss cuts on a 12 inch printable width in an isolated rc.11 source run.
+- [x] The deployed OUTPUT form showed the selected roll with consent unchecked and allowed manual material entry. A separate isolated database rehearsal covered an accepted submission, a retry, a declined profile and invalid input.
+- [ ] Confirm a real consenting pilot shop receives a reference and the private waitlist contains a single corresponding record. Do not publish shop information.
+- [ ] Verify the public download page offers the sample file.
+- [ ] Before a new release, verify final main CI, clean Windows acceptance, publisher signatures, Mac notarization, the signed manifest and both published artifacts. Follow [the release process](automatic-release.md).
 
 ## Honest testing scope
 

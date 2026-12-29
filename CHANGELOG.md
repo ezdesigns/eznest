@@ -2,15 +2,18 @@
 
 ## Unreleased
 
-- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 or rc.12 keep the previous notice until they install this fix.
+- Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 keep the previous behavior until they install this fix.
 
-## 1.0.0-rc.12
+- Try the sample PDF in the README. Feedback can be saved locally. Opening the GitHub issue chooser no longer puts report contents or results in a URL.
+- Windows setup explains that the optional community count is separate from OUTPUT account linking.
+
+## 1.0.0-rc.12 (candidate)
 
 - Show a small completed-nest counter beneath the workspace, shared by designers using the same host. Count successful new layouts once; improvements, reloads and repeated saves do not add counts. Tracking starts with this version, without estimating older work.
 - Keep the count and random installation identity in the shop data folder so updates and rollbacks preserve them alongside jobs, inventory and designer sign-ins. Installer acceptance now checks this explicitly.
 - Automatically report only the completed-nest total and random installation ID to OUTPUT's community counter. No artwork, filenames, customer details, jobs or inventory are transmitted. Existing explicit privacy choices remain effective; offline use continues normally. OUTPUT accounts and activity/stock sharing are separate.
 - Serialize simultaneous designer completions to prevent counter database lock failures on Windows. Keep the eznest wordmark lowercase.
-- Windows is an unsigned manual-install testing preview; Windows may show an unknown-publisher warning. Protected one-click update checks remain unchanged. Update the existing host without uninstalling or moving its data folder, then refresh designer browsers.
+- Public release requires Windows publisher signing, signed and notarized Mac packages and a signed update manifest. Update the existing host without uninstalling or moving its data folder, then refresh designer browsers.
 
 ## 1.0.0-rc.11
 

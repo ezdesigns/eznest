@@ -3,11 +3,13 @@ eznest privacy
 Your design files, saved jobs, shop members and inventory stay on your shop computer. Nesting and the local completed-nest counter work without internet access.
 
 PUBLIC COUNTER (OPTIONAL)
-On the next setup screen you can clear "Share our completed-nest total" to stop public count reporting. You can also change this on the shop host in Settings > Public nest counter. Turning sharing off never resets your local count.
+On a new Windows installation, "Share our completed-nest total" starts checked. Clear it to keep the count local. Updates keep your existing preference. You can also change this on the shop host in Settings > Public nest counter. Turning sharing off never resets your local count.
 
 When enabled, eznest sends only a cumulative completed-nest total, a random installation ID and the report format version to https://output.jeezlabs.io/api/community/eznest. The public website displays an aggregate total. The service's ordinary network logs may include your IP address. Artwork, filenames, customer information, stock and job details are not included. Disabling reporting stops future reports; it does not remove totals already shared. Re-enabling shares the current cumulative total.
 
 OTHER CONNECTIONS
+If you choose to offer work capacity on the OUTPUT waitlist, you can review up to three materials, their printable widths, approximate free lengths and an optional team size range. Opening that preview can leave these values in browser history. OUTPUT saves them only if you include them when submitting the form. This does not link an account or start ongoing stock updates.
+
 OUTPUT account linking, activity sharing and stock sharing are separate choices. They stay off until enabled by the shop host. The app explains those transfers before you enable them. Viewing external websites or sending feedback opens a separate browser page; feedback does not include artwork.
 
 Update checks are off by default. If enabled, eznest contacts GitHub for release information and downloads; GitHub receives normal request information such as your IP address. An update is installed only after approval. Existing privacy choices are preserved during updates.
