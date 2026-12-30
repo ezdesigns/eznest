@@ -107,8 +107,9 @@ jobs:
     uses: ./.github/workflows/windows-installer.yml
     with:
       source_sha: ${{ needs.plan.outputs.sha }}
-      # Every release requires a signed Windows installer.
-      # Missing or unrecognized planner output fails closed.
+      # Signed Windows is the default. version.json windowsUnsignedPreview
+      # selects the existing unsigned CI installer path. Missing or
+      # unrecognized planner output still fails closed and requires signing.
       require_signed: ${{ needs.plan.outputs.windows_require_signed != 'false' }}
 
   macos:

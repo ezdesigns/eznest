@@ -20,9 +20,12 @@ A subsequent version-bump PR activates the build path; existing versions remain 
 
 - Windows reuses `windows-installer.yml`, including pinned Inno Setup, checksums,
   source/version pin and an actual fresh install on the disposable Windows VM.
-  Every Windows release, including release candidates, requires trusted Authenticode
-  signing. The planner does not exempt a version. Missing or unrecognized planner
-  output fails closed and still requires signing. The installed one-click updater's signature and
+  Signed Windows remains the default, including release candidates. An explicit
+  `windowsUnsignedPreview: true` in `version.json` selects the existing unsigned
+  CI installer path and leaves a draft for owner review. That path never treats
+  an unsigned file as signed, and this workflow does not publish the unsigned
+  preview. Missing or unrecognized planner output fails closed and still requires
+  signing. The installed one-click updater's signature and
   signed-manifest protections are unchanged. The old tag-only publisher
   is removed; tags/PR/manual runs can build candidates but cannot publish alone.
 - Mac runs on a disposable GitHub-hosted macOS 26 Apple-Silicon VM. It requires

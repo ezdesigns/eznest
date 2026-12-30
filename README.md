@@ -30,6 +30,7 @@ One Windows PC runs Ez Nest. The other computers only open a browser. The shop P
 
 1. Get the Windows installer and its matching checksum from the same [published release](https://github.com/ezdesigns/eznest/releases).
 2. Compare the SHA-256 before running it. If either file is missing or the checksum differs, stop. See [Windows verification](#windows-warning-screen).
+   Windows will show **Windows protected your PC**: click **More info**, then **Run anyway**. Signed builds are coming.
 
 3. Close any older Ez Nest, including a build still using port 8765. `Stop EZ Nest.cmd` in the old folder does that.
 4. Run `eznest-setup.exe`. It installs to `C:\Program Files\eznest`. On the tasks page, **Desktop shortcut** starts checked. Clear it if you do not want the icon. The icon is created only when that task stays selected.
