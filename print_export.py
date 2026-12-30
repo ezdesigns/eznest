@@ -128,7 +128,7 @@ def export_content(package, name, kind, cut_mode='original'):
         try:
             with ZipFile(io.BytesIO(package)) as archive:
                 content = pdf_content(archive, cut_mode)
-        except (BadZipFile, zlib.error):
+        except (BadZipFile, zlib.error, EOFError, RuntimeError):
             raise ValueError('The saved layout is damaged. Review and freeze it again.') from None
     return filename, content
 

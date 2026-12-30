@@ -14,6 +14,21 @@ from engine import (
 from production import validate_identity
 
 
+def validate_fill_jobs_shape(fills):
+    """Reject malformed sticker-fill payloads before callers index fill parts."""
+    if not isinstance(fills, list) or len(fills) > PIECE_CAP:
+        raise ValueError(f'Choose up to {PIECE_CAP} sticker designs.')
+    for fill in fills:
+        if (not isinstance(fill, dict) or not isinstance(fill.get('source'), dict)
+                or not isinstance(fill.get('parts'), list)
+                or any(not isinstance(p, dict) or 'perSet' not in p for p in fill['parts'])):
+            raise ValueError('Invalid sticker fill identity.')
+        source = fill['source']
+        ident, code = source.get('id'), source.get('code')
+        if not isinstance(ident, str) or not ident or not isinstance(code, str) or not code:
+            raise ValueError('Invalid sticker fill identity.')
+
+
 def validate_request(job):
     if job['settings'].get('sheetLength') is not None:
         number(job['settings']['sheetLength'],'Maximum sheet length',10,5000)
@@ -23,8 +38,7 @@ def validate_request(job):
     if 'fillMaxPieces' in job and (type(job['fillMaxPieces']) is not int or not 1 <= job['fillMaxPieces'] <= ORDER_PIECE_CAP):
         raise ValueError('Enter a whole sticker mix maximum from 1 to 5000.')
     cap = ORDER_PIECE_CAP if job['settings'].get('sheetLength') is not None or job['settings'].get('continuous') else PIECE_CAP
-    if not isinstance(fills, list) or len(fills) > PIECE_CAP:
-        raise ValueError(f'Choose up to {PIECE_CAP} sticker designs.')
+    validate_fill_jobs_shape(fills)
     if job.get('fillArea', 'gaps') not in ('gaps', 'length'):
         raise ValueError('Choose a supported sticker fill area.')
     if not job.get('parts') and not fills:
@@ -45,10 +59,6 @@ def validate_request(job):
     elif groups:
         raise ValueError('Invalid production job list. Reload the job and try again.')
     for fill in fills:
-        if (not isinstance(fill, dict) or not isinstance(fill.get('source'), dict)
-                or not isinstance(fill.get('parts'), list)
-                or any(not isinstance(p, dict) or 'perSet' not in p for p in fill['parts'])):
-            raise ValueError('Invalid sticker fill identity.')
         limit = fill.get('maxSets')
         if type(limit) is not int or not 1 <= limit <= cap:
             raise ValueError(f'Sticker fill limit must be 1–{cap} complete sets.')

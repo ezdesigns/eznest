@@ -915,6 +915,12 @@ class HarnessAndCiParityInvariantsTest(unittest.TestCase):
             cjs_failures = run_fast_checks.run_cjs_tests(root, node=node)
             self.assertEqual(len(cjs_failures), 1)
             self.assertIn('tests/test_01_fail.cjs', cjs_failures[0])
+            (root / 'tests' / 'test_03_hang.cjs').write_text('process.exit(0);\n', encoding='utf-8')
+            timeout = run_fast_checks.subprocess.TimeoutExpired(cmd='node', timeout=60)
+            with patch.object(run_fast_checks.subprocess, 'run', side_effect=timeout):
+                hang_failures = run_fast_checks.run_cjs_tests(root, node=node)
+            self.assertTrue(hang_failures)
+            self.assertTrue(all('timed out after 60s' in item for item in hang_failures))
             out_buf, err_buf = io.StringIO(), io.StringIO()
             with contextlib.redirect_stderr(err_buf):
                 rc = run_fast_checks.run_all(root=root, only='all', node=node, stream=out_buf)

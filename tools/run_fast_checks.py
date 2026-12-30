@@ -15,6 +15,7 @@ import tempfile
 import time
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+CJS_TEST_TIMEOUT_SECONDS = 60
 IGNORED_DIRS = frozenset({
     '.git',
     '.venv',
@@ -109,12 +110,23 @@ def run_cjs_tests(root=REPO_ROOT, node=None, stream=None):
     failures = []
     for rel in tests:
         started = time.perf_counter()
-        result = subprocess.run(
-            [node_bin, str(root / rel)],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-        )
+        try:
+            result = subprocess.run(
+                [node_bin, str(root / rel)],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=CJS_TEST_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as error:
+            elapsed = time.perf_counter() - started
+            if stream is not None:
+                print(f'  {"TIMEOUT":8s} {elapsed:5.2f}s  {rel.as_posix()}', file=stream)
+            detail = (error.stderr or error.stdout or f'timed out after {CJS_TEST_TIMEOUT_SECONDS}s')
+            if isinstance(detail, bytes):
+                detail = detail.decode('utf-8', 'replace')
+            failures.append(f'{rel.as_posix()}: {str(detail).strip()}')
+            continue
         elapsed = time.perf_counter() - started
         label = 'PASS' if result.returncode == 0 else f'FAIL({result.returncode})'
         if stream is not None:

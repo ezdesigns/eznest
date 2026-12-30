@@ -158,7 +158,7 @@ Never sent: artwork, files, filenames, customer names or contacts, job codes, ro
 
 Sharing capacity and availability with the OUTPUT network is a separate opt-in. It stays off and does not send that information. OUTPUT is pre-revenue. Money elsewhere in OUTPUT, when enabled, is Solana devnet test tokens. Ez Nest does not send a price.
 
-After pairing, the browser workspace stays open if OUTPUT is unreachable, for 14 days from the last successful check-in (`CHECK_IN_MAX_AGE_DAYS`). A banner shows after 3 days. A revoked credential shows the OUTPUT prompt (**Explore OUTPUT** / **Not now**) on the next page load in a browser that has not dismissed it. `EZ_NEST_DEV_NO_OUTPUT=1` works only with `--dev` on a source checkout and shows `DEV MODE: not connected to OUTPUT`. Installed builds ignore it. These connection states do not block API access; host, session, PIN, and host-only checks still apply.
+After pairing, the browser workspace stays open if OUTPUT is unreachable, for 14 days from the last successful check-in (`CHECK_IN_MAX_AGE_DAYS`). A banner shows after 3 days. A revoked credential is reconnected from the status dot or Settings → OUTPUT connection. The home screen does not show an OUTPUT prompt. `EZ_NEST_DEV_NO_OUTPUT=1` works only with `--dev` on a source checkout and shows `DEV MODE: not connected to OUTPUT`. Installed builds ignore it. These connection states do not block API access; host, session, PIN, and host-only checks still apply.
 
 ## Shop network
 
