@@ -84,17 +84,29 @@ class WindowsPreviewPolicyTests(unittest.TestCase):
     def test_every_release_including_release_candidates_requires_signing(self):
         for version in ('1.0.0-rc.8', '1.0.0-rc.9', '1.0.0-rc.10', '1.0.0-rc.11', '1.0.0-rc.12',
                         '1.0.0-rc.13', '1.0.0-rc.100', '1.0.0', '1.0.1', '2.0.0-beta.1'):
-            with self.subTest(version=version):
+            with self.subTest(version=version), patch.object(release, 'unsigned_preview_enabled', return_value=False):
                 state = release.plan(FakeGitHub(), event(), version)
                 self.assertTrue(state['windows_require_signed'])
                 self.assertTrue(state['should_release'])
+
+    def test_unsigned_preview_flag_selects_the_existing_unsigned_windows_path(self):
+        with patch.object(release, 'unsigned_preview_enabled', return_value=True):
+            state = release.plan(FakeGitHub(), event(), '1.0.0-rc.12')
+        self.assertFalse(state['windows_require_signed'])
+        self.assertTrue(state['should_release'])
+        self.assertTrue(release.unsigned_preview_enabled({
+            'app': 'eznest', 'version': '1.0.0-rc.12', 'windowsUnsignedPreview': True}))
+        self.assertFalse(release.unsigned_preview_enabled({
+            'app': 'eznest', 'version': '1.0.0-rc.12', 'windowsUnsignedPreview': 'true'}))
+        self.assertFalse(release.unsigned_preview_enabled({'app': 'eznest', 'version': '1.0.0-rc.12'}))
 
     def test_unsigned_release_candidate_is_rejected_before_upload(self):
         api = FakeGitHub()
         payload = event()
         with patch.object(release, 'plan', return_value={
             'should_release': True, 'sha': COMMIT, 'version': '1.0.0-rc.12', 'tag': 'v1.0.0-rc.12',
-            'windows_require_signed': False, 'reason': 'New version, checked main commit.'}):
+            'windows_require_signed': False, 'reason': 'New version, checked main commit.'}), \
+             patch.object(release, 'unsigned_preview_enabled', return_value=False):
             with self.assertRaises(release.ReleaseError):
                 release.publish(api, payload, '1.0.0-rc.12', Path('.'), upload=api.upload)
         self.assertEqual(api.writes, [])
@@ -188,8 +200,11 @@ class PublicationTests(unittest.TestCase):
             release, 'authenticode_publisher',
             return_value=(self.publisher_subject, self.publisher_thumb))
         self.authenticode.start()
+        self.signed_policy = patch.object(release, 'unsigned_preview_enabled', return_value=False)
+        self.signed_policy.start()
         self.addCleanup(self.publisher.stop)
         self.addCleanup(self.authenticode.stop)
+        self.addCleanup(self.signed_policy.stop)
 
     def tearDown(self): self.temp.cleanup()
 
@@ -342,6 +357,54 @@ class PublicationTests(unittest.TestCase):
                      'The Windows installer is not signed. The draft was preserved.')), \
                  self.assertRaisesRegex(release.ReleaseError, 'not signed'):
                 release.publish(self.api, event(), '1.0.0-rc.12', self.root, upload=self.api.upload)
+            self.assertEqual(self.api.writes, [])
+
+    def test_unsigned_preview_builds_a_draft_and_does_not_publish(self):
+        pin = self.root / 'windows' / 'BUILD.json'
+        receipt = json.loads(pin.read_text(encoding='utf-8'))
+        receipt.pop('windowsSigned', None)
+        pin.write_text(json.dumps(receipt), encoding='utf-8')
+        with patch.object(release, 'unsigned_preview_enabled', return_value=True), \
+             patch.object(release, 'plan', return_value={
+                 'should_release': True, 'sha': COMMIT, 'version': VERSION, 'tag': TAG,
+                 'windows_require_signed': False, 'reason': 'New version, checked main commit.'}):
+            waiting = release.publish(self.api, event(), VERSION, self.root, upload=self.api.upload)
+        self.assertFalse(waiting['should_release'])
+        self.assertIn('does not publish', waiting['reason'])
+        self.assertEqual([w[0] for w in self.api.writes], ['POST'])
+        self.assertTrue(self.api.rows[0]['draft'])
+        self.assertIn('Windows protected your PC', self.api.rows[0]['body'])
+        self.assertEqual(len(self.api.assets), 7)
+
+    def test_unsigned_preview_refuses_a_signed_or_claimed_signed_installer(self):
+        with patch.object(release, 'unsigned_preview_enabled', return_value=True), \
+             patch.object(release, 'plan', return_value={
+                 'should_release': True, 'sha': COMMIT, 'version': VERSION, 'tag': TAG,
+                 'windows_require_signed': False, 'reason': 'New version, checked main commit.'}):
+            with self.assertRaisesRegex(release.ReleaseError, 'cannot claim a signed installer'):
+                release.publish(self.api, event(), VERSION, self.root, upload=self.api.upload)
+            self.assertEqual(self.api.writes, [])
+            pin = self.root / 'windows' / 'BUILD.json'
+            receipt = json.loads(pin.read_text(encoding='utf-8'))
+            receipt.pop('windowsSigned', None)
+            pin.write_text(json.dumps(receipt), encoding='utf-8')
+            signed = self.root / 'windows' / 'eznest-setup.exe'
+            payload = bytearray(b'MZ' + b'\0' * 0x200)
+            payload[0x3C:0x40] = (0x40).to_bytes(4, 'little')
+            payload[0x40:0x44] = b'PE\0\0'
+            payload[0x40 + 24:0x40 + 26] = (0x10B).to_bytes(2, 'little')
+            cert = 0x40 + 24 + 96 + 4 * 8
+            payload[cert:cert + 4] = (0x80).to_bytes(4, 'little')
+            payload[cert + 4:cert + 8] = (16).to_bytes(4, 'little')
+            signed.write_bytes(payload)
+            (self.root / 'windows' / 'eznest-setup.exe.sha256').write_text(
+                release.digest(signed) + '  eznest-setup.exe\n')
+            receipt['sha256'] = release.digest(signed)
+            pin.write_text(json.dumps(receipt), encoding='utf-8')
+            (self.root / 'windows' / 'manifest.json').write_text(json.dumps({
+                **receipt, 'filename': 'eznest-setup.exe'}), encoding='utf-8')
+            with self.assertRaisesRegex(release.ReleaseError, 'cannot publish a signed installer'):
+                release.publish(self.api, event(), VERSION, self.root, upload=self.api.upload)
             self.assertEqual(self.api.writes, [])
 
     def test_an_edited_build_pin_cannot_stand_in_for_the_publisher(self):

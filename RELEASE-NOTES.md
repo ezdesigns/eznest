@@ -1,14 +1,48 @@
 # eznest release notes
 
-## 1.0.0-rc.12 candidate
+## 1.0.0-rc.12 testing preview
 
-The latest published preview remains [rc.11](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.11) until the next release passes both platform checks and is published. Merging source changes does not update installed shops.
+This is an open-source testing release for shops that want to try Ez Nest on a spare computer. It is not a production-certified print or cut release.
+
+The latest published preview remains [rc.11](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.11) until this draft is reviewed and published. Merging source changes does not update installed shops.
+
+### What you get
+
+- Windows: unsigned `eznest-setup.exe` for manual installation, plus `eznest-setup.exe.sha256`.
+- Mac: Apple Silicon package `eznest-shop-arm64-1.0.0-rc.12.pkg`, signed, notarized and stapled, plus its SHA-256 file.
+- Update notices stay off. This release does not turn on automatic updates.
+
+### Windows warning
+
+Windows will show **Windows protected your PC**: click **More info**, then **Run anyway**. Signed builds are coming.
+
+Use a dedicated test PC and follow your shop's security policy. Do not skip the checksum check.
+
+### Check the SHA-256
+
+Download the installer and its matching `.sha256` file from the same release. If either file is missing, stop.
+
+On Windows, from the folder that holds both files:
+
+```powershell
+$actual = (Get-FileHash -LiteralPath .\eznest-setup.exe -Algorithm SHA256).Hash
+$expected = ((Get-Content -LiteralPath .\eznest-setup.exe.sha256 -Raw).Trim() -split '\s+')[0]
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $actual -ne $expected) { throw 'Installer checksum mismatch' }
+```
+
+A matching checksum means the downloaded bytes match the published file. It is not a publisher signature.
+
+On a Mac, compare `eznest-shop-arm64-1.0.0-rc.12.pkg` with `eznest-shop-arm64-1.0.0-rc.12.pkg.sha256` the same way.
+
+### Try a first job
 
 - Try the [two-panel sample](examples/eznest-first-nest.pdf?raw=1). Check for two through cuts and four kiss cuts before trying your own files.
 - Fill spare space with sticker mixes. Check the added quantities before saving.
 - Keep a shop-wide completed-nest total. On a new Windows installation, sharing the total and a random installation ID starts checked. Clear the setup checkbox or turn off **Settings → Public nest counter** to keep counting locally.
 - Save feedback locally, then email it to eznestby@ezdesignstx.com. Leave out private details.
 - Keep the existing host and data folder on upgrade. Check a copy of your work in your RIP before printing.
+
+Physical printing, cutting, and signed Windows upgrades are not established by this testing preview.
 
 [Current release checklist](docs/public-beta-launch.md) · [Change history](CHANGELOG.md)
 

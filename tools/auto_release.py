@@ -89,14 +89,22 @@ def trusted_run(event):
     return run['head_sha']
 
 
+def unsigned_preview_enabled(document=None):
+    """True only when version.json explicitly opts into the unsigned Windows preview."""
+    if document is None:
+        document = json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))
+    return isinstance(document, dict) and document.get('windowsUnsignedPreview') is True
+
+
 def plan(github, event, version):
     commit = trusted_run(event)
     version_key(version)
     tag = 'v' + version
     tip = github.request('GET', f'repos/{REPO}/git/ref/heads/main')['object']['sha']
-    # Every release, including release candidates, fails closed unless Windows is signed.
+    # Signed Windows remains the default. The unsigned preview is an explicit
+    # version.json flag and never treats an unsigned file as signed.
     result = {'should_release': False, 'sha': commit, 'version': version, 'tag': tag,
-              'windows_require_signed': True}
+              'windows_require_signed': not unsigned_preview_enabled()}
     if tip != commit:
         return {**result, 'reason': 'A newer main commit supersedes this CI run.'}
     existing = None
@@ -416,6 +424,16 @@ def require_pinned_authenticode(payload):
             'The Windows installer signature does not match the pinned publisher. The draft was preserved.')
 
 
+def require_unsigned_preview_installer(payload, receipt):
+    """Unsigned preview accepts only an installer with no Authenticode certificate table."""
+    if not isinstance(payload, (bytes, bytearray)) or _pe_certificate_size(bytes(payload)) > 0:
+        raise ReleaseError(
+            'The unsigned Windows preview cannot publish a signed installer. The draft was preserved.')
+    if isinstance(receipt, dict) and receipt.get('windowsSigned') is True:
+        raise ReleaseError(
+            'The unsigned Windows preview cannot claim a signed installer. The draft was preserved.')
+
+
 def checked_assets(directory, version, commit):
     directory = Path(directory)
     win, mac = directory / 'windows', directory / 'macos'
@@ -465,15 +483,28 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
     state = plan(github, event, version)
     if not state['should_release']:
         return state
-    if state.get('windows_require_signed') is not True:
-        raise ReleaseError('A Windows release must be signed.')
     installer = Path(directory) / 'windows' / 'eznest-setup.exe'
-    require_pinned_authenticode(installer.read_bytes())
+    unsigned_preview = state.get('windows_require_signed') is False and unsigned_preview_enabled()
+    if unsigned_preview:
+        receipt = json.loads((Path(directory) / 'windows' / 'BUILD.json').read_text(encoding='utf-8'))
+        require_unsigned_preview_installer(installer.read_bytes(), receipt)
+    elif state.get('windows_require_signed') is True:
+        require_pinned_authenticode(installer.read_bytes())
+    else:
+        raise ReleaseError('A Windows release must be signed.')
     files = checked_assets(directory, version, state['sha'])
     tag = state['tag']
     release = next((r for r in github.releases() if r['tag_name'] == tag), None)
     if release is None:
-        windows_note = 'Windows x64: signed installer; installed acceptance checks passed.\n'
+        if unsigned_preview:
+            windows_note = (
+                'Windows x64: unsigned testing installer; installed acceptance checks passed.\n'
+                "Windows will show 'Windows protected your PC': click More info, then Run anyway. "
+                'Signed builds are coming.\n'
+                'Check the SHA-256 of eznest-setup.exe against eznest-setup.exe.sha256 before running it.\n'
+            )
+        else:
+            windows_note = 'Windows x64: signed installer; installed acceptance checks passed.\n'
         notes = (f'EZNest {version}\n\nSource: `{state["sha"]}`.\n\n'
                  + windows_note + '\n'
                  'Mac: Apple Silicon/macOS 26 experimental preview, new test installations only. '
@@ -524,6 +555,10 @@ def publish(github, event, version, directory, *, upload=None, min_version=None,
     if not state['should_release']:
         return state  # In particular, leave an old-main candidate private.
     installer = next(file for file in files if file.name == 'eznest-setup.exe')
+    if unsigned_preview_enabled():
+        return {**state, 'should_release': False,
+                'reason': 'Unsigned Windows preview draft is ready for owner review. '
+                          'This workflow does not publish it.'}
     unsigned = update_manifest.unsigned_payload(
         version=version, asset=installer.name, sha256=digest(installer),
         min_version=min_version, expires_at=expires_at)
