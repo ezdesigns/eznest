@@ -12,7 +12,7 @@ Private vulnerability reporting has to be enabled in the repository security set
 
 ### Contact email
 
-**ezdesignstx@gmail.com**
+**eznestby@ezdesignstx.com**
 
 ## Shop network mode
 
