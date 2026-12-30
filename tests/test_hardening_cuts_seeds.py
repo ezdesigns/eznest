@@ -1,9 +1,11 @@
 """Replay-seed and property tests for #139/#140/#142/#143 hardening findings."""
 import opt_out
+import copy
 import io
 import json
 import unittest
-from zipfile import ZipFile, ZIP_DEFLATED
+from unittest.mock import patch
+from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
@@ -66,6 +68,93 @@ class HardeningCutsSeedTests(unittest.TestCase):
         ):
             with self.subTest(fillJobs=bad_fills), self.assertRaises(ValueError):
                 nesting.validate_request({**job, 'parts': [], 'productionJobs': [], 'fillJobs': bad_fills})
+
+    def test_fill_source_id_and_code_must_be_nonempty_strings(self):
+        job, _ = fill_fixture()
+        for field, value in (
+            ('id', None),
+            ('id', ''),
+            ('id', 12),
+            ('code', None),
+            ('code', ''),
+            ('code', ['B']),
+        ):
+            bad = copy.deepcopy(job)
+            if value is None:
+                bad['fillJobs'][0]['source'].pop(field)
+            else:
+                bad['fillJobs'][0]['source'][field] = value
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'Invalid sticker fill identity'):
+                nesting.validate_request(bad)
+        nesting.validate_request(job)
+
+    def test_solve_rejects_malformed_fill_jobs_before_walking_parts(self):
+        job, _ = fill_fixture()
+        helper = fixtures.ShopRequestBoundaries()
+        helper.setUp()
+        try:
+            for fill_jobs in (
+                [None],
+                [{}],
+                [{'maxSets': 1, 'source': {'role': 'fill', 'sets': 1}, 'parts': None}],
+                [{'maxSets': 1, 'source': {'role': 'fill', 'sets': 1, 'id': 'stickers'}, 'parts': []}],
+            ):
+                payload = {**job, 'fillJobs': fill_jobs}
+                handler = helper.request('/api/solve', payload, local=True, headers={'X-EZ-Token': server.TOKEN})
+                handler.do_POST()
+                status, body = handler.sent[0][:2]
+                with self.subTest(fillJobs=fill_jobs):
+                    self.assertEqual(status, 400)
+                    self.assertEqual(body.get('error'), 'Invalid sticker fill identity.')
+        finally:
+            helper.doCleanups()
+
+    def test_print_and_export_map_remaining_zip_read_failures(self):
+        good_pdf = exported({'doc': color_fixture(name='CutContour Custom Thru')}).stream.getvalue()
+        buf = io.BytesIO()
+        with ZipFile(buf, 'w', compression=ZIP_DEFLATED) as archive:
+            archive.writestr('artwork.pdf', good_pdf)
+            archive.writestr('batch.json', json.dumps({'cutSummary': {'thru': 2, 'kiss': 0, 'contour': 0}}))
+        package = buf.getvalue()
+        truncated = package[: max(22, len(package) // 3)]
+
+        with self.assertRaisesRegex(ValueError, 'damaged'):
+            print_export.export_content(truncated, 'job', 'pdf', 'ink')
+        for error in (EOFError('truncated'), RuntimeError('encrypted'), BadZipFile('bad')):
+            with self.subTest(export_error=type(error).__name__), patch.object(ZipFile, 'read', side_effect=error):
+                with self.assertRaisesRegex(ValueError, 'damaged'):
+                    print_export.export_content(package, 'job', 'pdf', 'ink')
+
+        helper = fixtures.ShopRequestBoundaries()
+        helper.setUp()
+        try:
+            bid = 'e' * 32
+            zip_path = helper.root / 'batches' / f'{bid}.zip'
+            zip_path.parent.mkdir(exist_ok=True)
+            zip_path.write_bytes(package)
+            handler = helper.request(f'/api/print/{bid}?cutMode=ink', local=True)
+            handler.do_GET()
+            self.assertEqual(handler.sent[0][0], 200)
+
+            zip_path.write_bytes(truncated)
+            handler = helper.request(f'/api/print/{bid}?cutMode=ink', local=True)
+            handler.do_GET()
+            status, body = handler.sent[0][:2]
+            self.assertEqual(status, 409)
+            self.assertIn('damaged', body['error'])
+            self.assertEqual(zip_path.read_bytes(), truncated)
+
+            zip_path.write_bytes(package)
+            for error in (EOFError('truncated'), RuntimeError('encrypted'), BadZipFile('bad')):
+                with self.subTest(print_error=type(error).__name__), patch.object(server.ZipFile, 'read', side_effect=error):
+                    handler = helper.request(f'/api/print/{bid}?cutMode=ink', local=True)
+                    handler.do_GET()
+                    status, body = handler.sent[0][:2]
+                    self.assertEqual(status, 409)
+                    self.assertIn('damaged', body['error'])
+                    self.assertEqual(zip_path.read_bytes(), package)
+        finally:
+            helper.doCleanups()
 
     def test_seed_render_mode_handles_unused_cut_colors_from_unplaced_pieces(self):
         w = PdfWriter()

@@ -40,7 +40,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 from production import manifest, make_package
 from folder_queue import FolderQueue, real_directory
 from output_folder import OutputFolder, stage_pack
-from nesting import validate_request
+from nesting import validate_fill_jobs_shape, validate_request
 from shop_profiles import validate_profile, inspect_output
 from app_info import VERSION
 from shop_deploy import OUTPUT_NOTE, WARNING, approve_source_root, default_hot_folder, host_name, issues_url, lan_addresses, load_shop, output_network_status, output_status, peek_latest, pull_latest, save_shop, shop_name_allowed, support_email, updates_allowed, EZ_PRESET
@@ -785,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
                         content = print_export.pdf_content(archive, modes[0])
                 except ValueError as error:
                     return self.send(409, {'error': str(error)})
-                except (BadZipFile, zlib.error):
+                except (BadZipFile, zlib.error, EOFError, RuntimeError):
                     return self.send(409, {'error': 'The saved layout is damaged. Review and freeze it again.'})
                 # Release the Windows file handle before the client receives the response.
                 filename = 'Print - print only.pdf' if modes[0] == 'ink' else 'Print.pdf'
@@ -1458,6 +1458,7 @@ class Handler(BaseHTTPRequestHandler):
                         data = copy.deepcopy(job_state().get('requestJob', job_state()['job']))
                         data['settings']['seed'] = secrets.randbelow(2147483647)
                         data['settings']['seconds'] = seconds if seconds is not None else max(30, data['settings']['seconds'])
+                    validate_fill_jobs_shape(data.get('fillJobs', []))
                     for part in data.get('parts', []) + [p for fill in data.get('fillJobs', []) for p in fill['parts']]:
                         part.pop('nestingPoints', None)
                     validate_request(data)
