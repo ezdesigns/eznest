@@ -1,6 +1,7 @@
 # Upgrade and rollback acceptance, ONLY on a disposable GitHub-hosted Windows runner.
-# Installs the published rc.11 preview, seeds synthetic shop data, upgrades with the
-# candidate installer built by this workflow, then reinstalls rc.11. Never run on a shop PC.
+# Installs a pinned preview, seeds synthetic shop data, upgrades and rolls back.
+# Never run on a shop PC.
+param([ValidateSet('rc.11','rc.12')][string]$Preview='rc.11')
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
   throw 'This acceptance test is restricted to disposable GitHub-hosted runners. Never run on a shop PC.'
@@ -10,6 +11,10 @@ $app = Join-Path $env:ProgramFiles 'eznest'
 $data = Join-Path $env:ProgramData 'eznest'
 $publishedVersion = '1.0.0-rc.11'
 $publishedHash = '3e52a84b169eec5b7548bc4a749313966f3e5d0eb090feefe3494e992fc8eaba'
+if ($Preview -eq 'rc.12') {
+  $publishedVersion = '1.0.0-rc.12'
+  $publishedHash = 'f070127a07fd5201ac8cbccdb8c31a3e4377214b64deb53461f1e2b6f3563562'
+}
 $publishedUrl = "https://github.com/ezdesigns/eznest/releases/download/v$publishedVersion/eznest-setup.exe"
 if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $data) -or
     (Get-LocalUser -Name 'eznest-svc' -ErrorAction SilentlyContinue) -or
@@ -92,15 +97,15 @@ function Start-InstalledShop([string]$Version) {
 $candidate = Join-Path $root 'installer\Output\eznest-setup.exe'
 Assert (Test-Path -LiteralPath $candidate) 'Candidate installer is missing.'
 $candidateVersion = (Get-Content (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
-Assert ($candidateVersion -ne $publishedVersion) 'Candidate version must be newer than the published rc.11 preview.'
-$published = Join-Path $env:RUNNER_TEMP 'eznest-setup-rc11.exe'
+Assert ($candidateVersion -ne $publishedVersion) 'Candidate must differ from the published preview.'
+$published = Join-Path $env:RUNNER_TEMP 'eznest-setup-previous.exe'
 Invoke-WebRequest -Uri $publishedUrl -OutFile $published -UseBasicParsing
 $actualPublished = (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash.ToLower()
-Assert ($actualPublished -eq $publishedHash) "Published rc.11 installer hash mismatch: $actualPublished"
+Assert ($actualPublished -eq $publishedHash) "Published $Preview installer hash mismatch: $actualPublished"
 . (Join-Path $root 'installer/update-shop.ps1')
 try {
-  Install-Setup $published 'eznest-upgrade-rc11-fresh.log' '/TASKS="startatboot"'
-  Assert (Wait-ShopHealthy $publishedVersion (Join-Path $app 'eznest.exe') 120) 'Published rc.11 did not start as eznest-svc.'
+  Install-Setup $published 'eznest-upgrade-previous-fresh.log' '/TASKS="startatboot"'
+  Assert (Wait-ShopHealthy $publishedVersion (Join-Path $app 'eznest.exe') 120) 'Published preview did not start as eznest-svc.'
   $shopFile = Join-Path $data 'shop.json'
   $savedShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
   $savedShop.updates = $false
@@ -125,13 +130,13 @@ try {
   $response = Invoke-WebRequest 'http://127.0.0.1:8765/api/session' -Headers @{Cookie=('eznest_member=' + $remembered.token)} -TimeoutSec 5
   Assert (($response.Headers['Set-Cookie'] -join ';').Contains('eznest_member=' + $remembered.token)) 'Upgraded host did not accept the original browser sign-in.'
   Stop-ShopTask
-  Install-Setup $published 'eznest-rollback-rc11.log' '/EZUPDATE=1'
+  Install-Setup $published 'eznest-rollback-previous.log' '/EZUPDATE=1'
   Start-InstalledShop $publishedVersion
   $rolledShop = (Read-LockedFile $shopFile | ConvertFrom-Json)
   Assert (-not $rolledShop.updates) 'Rollback turned update checks back on.'
   Assert ($rolledShop.channel -eq 'stable') 'Rollback changed the saved update channel.'
   Invoke-SystemCommand "& '$python' '$fixture' check '$data' '$evidence'; if (`$LASTEXITCODE -ne 0) { throw 'Rollback changed shop membership, stock, saved jobs, privacy choices or nest count' }" | Out-Null
-  Write-Output "Published rc.11 upgrade to $candidateVersion and rollback to rc.11 preserved shop membership, inventory, saved jobs, privacy choices and nest count."
+  Write-Output "Published $Preview upgrade to $candidateVersion and rollback to $Preview preserved shop membership, inventory, saved jobs, privacy choices and nest count."
 } finally {
   $remaining = Get-ScheduledTask -TaskName eznest -ErrorAction SilentlyContinue
   if ($remaining) { Stop-ShopTask }

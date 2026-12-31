@@ -314,7 +314,11 @@ jobs:
         run: pwsh -NoProfile -File tests/test_installed_local.ps1
 
   published-upgrade:
-    name: Upgrade from published rc.11 and roll back
+    name: Upgrade from published ${{ matrix.preview }} and roll back
+    strategy:
+      fail-fast: false
+      matrix:
+        preview: [rc.11, rc.12]
     needs: installer
     runs-on: windows-latest
     timeout-minutes: 15
@@ -335,4 +339,4 @@ jobs:
           python-version: '3.12'
       - name: Install the published preview, upgrade, and roll back
         shell: pwsh
-        run: pwsh -NoProfile -File tests/test_upgrade_from_published.ps1
+        run: pwsh -NoProfile -File tests/test_upgrade_from_published.ps1 -Preview '${{ matrix.preview }}'
