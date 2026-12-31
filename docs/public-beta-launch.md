@@ -1,6 +1,6 @@
 # Free public testing launch
 
-The [published rc.11 preview](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.11) is available for manual testing. The rc.12 candidate includes changes that are not in that download. Use an isolated test computer, including for the Apple Silicon Mac preview. Review the platform limits on the release page.
+Use the [published releases](https://github.com/ezdesigns/eznest/releases) to confirm the current version. The [rc.12 preview](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.12) is available for manual testing. Check platform limits before installing. Use a spare computer and synthetic files, including for the Apple Silicon Mac preview.
 
 ## What shops receive
 

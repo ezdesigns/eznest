@@ -1,20 +1,24 @@
 # eznest release notes
 
-## 1.0.0-rc.12 testing preview
+## 1.0.0-rc.13 testing preview
 
 This is an open-source testing release for shops that want to try Ez Nest on a spare computer. It is not a production-certified print or cut release.
 
-The latest published preview remains [rc.11](https://github.com/ezdesigns/eznest/releases/tag/v1.0.0-rc.11) until this draft is reviewed and published. Merging source changes does not update installed shops.
+Check [published downloads](https://github.com/ezdesigns/eznest/releases) before installing. Keep your current installation until both platform checks and owner review are complete.
+
+### New in this candidate
+
+Settings on the shop host includes a preview of two optional Jeez Labs reports. You can review diagnostic counts and the material categories you choose separately. Both start off and sending is paused on standard installations. No new account is needed. The existing public counter has its own setting.
 
 ### What you get
 
 - Windows: unsigned `eznest-setup.exe` for manual installation, plus `eznest-setup.exe.sha256`.
-- Mac: Apple Silicon package `eznest-shop-arm64-1.0.0-rc.12.pkg`, signed, notarized and stapled, plus its SHA-256 file.
+- Mac: Apple Silicon package `eznest-shop-arm64-1.0.0-rc.13.pkg`, requires signing, notarization and stapling before publication. Verify its SHA-256 file.
 - Update notices stay off. This release does not turn on automatic updates.
 
 ### Windows warning
 
-Windows will show **Windows protected your PC**: click **More info**, then **Run anyway**. Signed builds are coming.
+Windows may show **Windows protected your PC** because this preview has no verified publisher signature. If your shop requires signed software, wait for a signed Windows release.
 
 Use a dedicated test PC and follow your shop's security policy. Do not skip the checksum check.
 
@@ -32,7 +36,7 @@ if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $actual -ne $expected) { throw '
 
 A matching checksum means the downloaded bytes match the published file. It is not a publisher signature.
 
-On a Mac, compare `eznest-shop-arm64-1.0.0-rc.12.pkg` with `eznest-shop-arm64-1.0.0-rc.12.pkg.sha256` the same way.
+On a Mac, compare `eznest-shop-arm64-1.0.0-rc.13.pkg` with `eznest-shop-arm64-1.0.0-rc.13.pkg.sha256` the same way.
 
 ### Try a first job
 
