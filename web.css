@@ -1119,3 +1119,10 @@ body:is([data-step="confirm"], [data-step="sent"]) #nesting-options { display:no
 #sticker-picker :is(input,select) { max-width:100%; box-sizing:border-box; }
 #sticker-picker .sticker-picker-footer { display:flex; justify-content:flex-end; margin-top:18px; }
 #sticker-picker-done { padding:10px 24px; }
+
+/* Optional Jeez Labs reporting, host settings only. */
+#jl-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
+#jl-profile .jl-materials { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+#jl-profile .jl-materials label.check { width: auto; }
+#jl-profile > label { display: block; margin: 10px 0; }
+#jl-preview { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 190px; overflow: auto; }
