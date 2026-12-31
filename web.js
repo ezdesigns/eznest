@@ -3787,7 +3787,12 @@ document.addEventListener('DOMContentLoaded', () => {
     $('settings-title').focus({preventScroll:true});
     refreshStockPreview();
     refreshCounterSharing();
-    prepareInsights();
+    $('jl').hidden = !hostComputer;
+    $('jl').open = false;
+    $('jl-fields').disabled = true;
+  });
+  $('jl').addEventListener('toggle', () => {
+    if ($('jl').open && $('settings').open) prepareInsights();
   });
   $('counter-sharing').addEventListener('change', saveCounterSharing);
   $('settings-stock-share').addEventListener('toggle', () => { if ($('settings-stock-share').open) refreshStockPreview(); });
