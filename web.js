@@ -2518,6 +2518,51 @@ async function saveHotFolder() {
   }
 }
 
+async function prepareInsights() {
+  const section = $('jl');
+  if (!section) return;
+  section.hidden = !hostComputer;
+  if (!hostComputer) return;
+  const fields = $('jl-fields'), status = $('jl-status'), errors = $('jl-errors'), offer = $('jl-offer');
+  const keys = ['equipment','interest','width','team'];
+  const boxes = [...section.querySelectorAll('[name="jl-material"]')];
+  const generation = section.dataset.request = String(Number(section.dataset.request || 0)+1);
+  fields.disabled = true;
+  status.textContent = 'Checking sharing choices…';
+  try {
+    const saved = await api('/api/insights', {});
+    if (section.dataset.request !== generation) return;
+    errors.checked = saved.diagnostics;
+    offer.checked = saved.capabilities;
+    errors.disabled = !saved.available && !saved.diagnostics;
+    offer.disabled = !saved.available && !saved.capabilities;
+    for (const k of keys) $('jl-'+k).value = saved.profile?.[k] || (k==='interest'?'both':'unknown');
+    boxes.forEach(b=>{b.checked=!!saved.profile?.materials.includes(b.value);});
+    const read = () => ({diagnostics:errors.checked,profile:offer.checked ? {
+      ...Object.fromEntries(keys.map(k=>[k,$('jl-'+k).value])),
+      materials:boxes.filter(b=>b.checked).map(b=>b.value).sort()
+    } : null});
+    function preview(){
+      $('jl-profile').hidden = !offer.checked;
+      const v=read(), data=[];
+      if (v.diagnostics) data.push(saved.preview.filter(p=>p.kind==='diagnostics').at(-1) ||
+        {schema:'jeez-insights/1',product:'eznest',kind:'diagnostics',installation:'new random ID',day:'UTC day',os:'OS family',version:'app version',counts:Object.fromEntries('imports reviews importErrors timeouts under5s under30s over30s layouts nestErrors improvements gangRuns exports'.split(' ').map(k=>[k,0]))});
+      if (v.profile) data.push({schema:'jeez-insights/1',product:'eznest',kind:'capabilities',installation:saved.preview.find(p=>p.kind==='capabilities')?.installation||'new random ID',revision:'profile revision',profile:v.profile});
+      $('jl-preview').textContent=data.length?JSON.stringify(data,null,2):'Nothing shared through Jeez Labs.';
+      $('jl-save').disabled=!!v.profile&&!v.profile.materials.length;
+    }
+    fields.onchange=()=>{preview();status.textContent=$('jl-save').disabled?'Choose at least one material.':'Apply to save these choices.';};
+    $('jl-save').onclick=async()=>{
+      fields.disabled=true;
+      try {await api('/api/insights',read());await prepareInsights();}
+      catch {status.textContent='Could not confirm changes. Reopen Settings to check.';fields.disabled=false;}
+    };
+    fields.disabled=false;
+    preview();
+    status.textContent=!saved.available?'Sending is paused on this computer.':saved.pending?'Saved. Reports waiting to sync.':'Saved choices shown above.';
+  } catch {status.textContent='Sharing controls unavailable. Nesting is unaffected.';}
+}
+
 async function refreshCounterSharing() {
   const control = $('counter-sharing'), note = $('counter-sharing-status');
   control.disabled = true;
@@ -3742,6 +3787,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('settings-title').focus({preventScroll:true});
     refreshStockPreview();
     refreshCounterSharing();
+    prepareInsights();
   });
   $('counter-sharing').addEventListener('change', saveCounterSharing);
   $('settings-stock-share').addEventListener('toggle', () => { if ($('settings-stock-share').open) refreshStockPreview(); });

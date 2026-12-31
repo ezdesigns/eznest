@@ -194,6 +194,31 @@
     <p id="lan-restart" class="hint" hidden></p>
     </div>
     </details>
+    <details hidden id="jl" class="settings-section">
+      <summary>Jeez Labs<span class="settings-summary-note">Help improve eznest · Optional</span></summary>
+      <p class="hint">Both choices start off. Changing one won’t change the public counter or connect your account.</p>
+      <fieldset id="jl-fields" disabled style="min-width:0;border:none;padding:0;margin:0">
+        <label class="check"><input id="jl-errors" type="checkbox"> Help improve eznest</label>
+        <p class="hint">Daily totals for imports, errors, reviews, timeouts, speed ranges, layouts, refinements, gang runs and exports. Includes OS family and app version.</p>
+        <label class="check"><input id="jl-offer" type="checkbox"> Share shop capabilities with OUTPUT</label>
+        <p class="hint">Only the categories you select. This doesn’t join the waitlist or list your shop.</p>
+        <div id="jl-profile" hidden>
+          <p>Materials you can produce</p>
+          <div style="display:flex;gap:8px 14px;flex-wrap:wrap"><label class="check"><input type="checkbox" name="jl-material" value="vinyl"> Vinyl</label><label class="check"><input type="checkbox" name="jl-material" value="chrome"> Chrome</label><label class="check"><input type="checkbox" name="jl-material" value="holographic"> Holographic</label><label class="check"><input type="checkbox" name="jl-material" value="reflective"> Reflective</label><label class="check"><input type="checkbox" name="jl-material" value="jersey"> Jersey</label><label class="check"><input type="checkbox" name="jl-material" value="banner"> Banner</label><label class="check"><input type="checkbox" name="jl-material" value="paper"> Paper</label><label class="check"><input type="checkbox" name="jl-material" value="other"> Other</label></div>
+          <label style="display:block;margin:10px 0">Printable width in inches<select id="jl-width"><option value="unknown">Prefer not to say</option><option value="under24">Under 24</option><option value="24to53">24 to under 54</option><option value="54to63">54 to under 64</option><option value="64plus">64+</option></select></label>
+          <label style="display:block;margin:10px 0">Team size<select id="jl-team"><option value="unknown">Prefer not to say</option><option value="solo">Just me</option><option value="2to5">2–5</option><option value="6to10">6–10</option><option value="11plus">11+</option></select></label>
+          <label style="display:block;margin:10px 0">Equipment<select id="jl-equipment"><option value="unknown">Prefer not to say</option><option value="print">Printing</option><option value="cut">Cutting</option><option value="printCut">Printing and cutting</option></select></label>
+          <label style="display:block;margin:10px 0">What would help?<select id="jl-interest"><option value="both">Both</option><option value="receive">Get paid to print</option><option value="send">Find a print partner</option></select></label>
+        </div>
+        <details><summary>See what’s shared</summary>
+          <p class="hint">Sent to output.jeezlabs.io with a different random ID for each choice. Reports can be linked over time within each choice. Hosting services see your IP. No artwork, names, prices, inventory amounts or raw errors. Stopping clears unsent data. Reports already received remain.</p>
+          <pre id="jl-preview" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:190px;overflow:auto"></pre>
+        </details>
+        <button type="button" id="jl-save">Apply sharing choices</button>
+      </fieldset>
+      <p class="hint" id="jl-status" role="status"></p>
+    </details>
+
     <details id="settings-counter" class="settings-section">
       <summary>Public nest counter<span class="settings-summary-note">Your local count always stays here</span></summary>
       <label class="check"><input id="counter-sharing" type="checkbox" disabled> Share our nest count</label>

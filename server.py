@@ -17,6 +17,7 @@ import sqlite3
 import ssl
 import workload
 import nest_counter
+import jeez_insights
 import output_gate
 import output_pairing
 import output_link
@@ -322,6 +323,8 @@ def telemetry_paused():
 
 
 def record_telemetry(kind):
+    if kind == 'nest.exported':
+        jeez_insights.record(WORK,'exports')
     # Observability cannot break a valid nest, export or print-folder delivery.
     try:
         telemetry.observe(WORK, job_state()['id'], job_state()['job'], job_state()['result'], kind)
@@ -343,6 +346,8 @@ def restore_state():
 
 def finish_search(payload):
     incumbent = job_state().pop('incumbent', None)
+    if not payload.get('ok'):
+        jeez_insights.record(WORK, 'nestErrors')
     search_seconds = job_state().get('job', {}).get('settings', {}).get('seconds')
     def score(result):
         fillers = sum(s['pieces'] for s in result.get('fillSummary', []))
@@ -376,6 +381,9 @@ def finish_search(payload):
         check=batch_output_check(job_state()['job'])
         if check: job_state()['manifest']['outputCheck']=check
     if job_state().get('status') == 'ready':
+        if payload.get('ok'):
+            jeez_insights.record(WORK, 'improvements' if incumbent else 'layouts',
+                *(['gangRuns'] if not incumbent and job_state().get('result', {}).get('fillSummary') else []))
         record_telemetry('nest.created')
         try:
             nest_counter.record(WORK, job_state()['id'], (incumbent or {}).get('id'))
@@ -871,6 +879,7 @@ class Handler(BaseHTTPRequestHandler):
         ident = uuid.uuid4().hex
         request, output = job_root()/(ident+'-import.json'), job_root()/(ident+'-import-result.json')
         upload = job_root()/(ident+'-upload.pdf')
+        began = time.monotonic()
         try:
             if upload_size is not None:
                 if upload_size == 0:
@@ -907,8 +916,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(payload['error'])
             else:
                 status, response = 200, payload['document']
+            elapsed = time.monotonic() - began
+            jeez_insights.record(WORK,'imports' if status == 200 else 'reviews',
+                'under5s' if elapsed < 5 else 'under30s' if elapsed < 30 else 'over30s')
         except subprocess.TimeoutExpired:
+            jeez_insights.record(WORK, 'timeouts')
             raise ValueError('PDF processing took too long. Try a print-only PDF without Illustrator editing data.') from None
+        except Exception:
+            jeez_insights.record(WORK, 'importErrors')
+            raise
         finally:
             try:
                 remove_import_temp(request)
@@ -946,6 +962,10 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 error = 'Could not sign in.' if path == '/api/login' else 'Check the shop name, teammate name, or invitation and try again.'
                 return self.send(400, {'error': error})
+        if path == '/api/insights':
+            if UPDATE_QUEUE.stopping or macos_service_runtime.maintenance():
+                return self.send(503, {'error':'Maintenance in progress.'})
+            return self._dispatch_post(path, access_data)
         # Hold admission through import, save and delivery. An update claim cannot
         # slip between a busy check and a new operation starting on another PC.
         with OPERATIONS:
@@ -1051,6 +1071,17 @@ class Handler(BaseHTTPRequestHandler):
             limit = request_limit(path)
             if size < 0 or (limit is not None and size > limit):
                 raise ValueError('Job is too large.')
+            if path == '/api/insights':
+                if not self.loopback_client() or not self.token_ok():
+                    return self.send(403, {'error':'Only the shop host can manage insights.'})
+                if size > 1024:
+                    return self.send(413, {'error':'Invalid preferences.'})
+                try:
+                    prefs = json.loads(self.rfile.read(size))
+                    info = jeez_insights.status(WORK) if prefs == {} else jeez_insights.configure(WORK,prefs)
+                    return self.send(200, info)
+                except Exception:
+                    return self.send(400, {'error':'Could not load or save sharing choices.'})
             if path == '/api/document/import-file':
                 header = self.headers.get('X-EZ-Import', '{}')
                 if len(header) > 16_000:
@@ -1694,6 +1725,8 @@ def serve(open_browser=False, page='/'):
     sender_thread.start()
     counter_thread = threading.Thread(target=nest_counter.run, args=(WORK, update_stop, telemetry_paused), daemon=True)
     counter_thread.start()
+    insight_thread = threading.Thread(target=jeez_insights.run,args=(WORK,update_stop,telemetry_paused),daemon=True)
+    insight_thread.start()
     stock_thread = threading.Thread(target=stock_output.run, args=(WORK, update_stop, telemetry_paused), daemon=True)
     stock_thread.start()
     threading.Thread(target=output_gate.run, args=(WORK, update_stop), daemon=True).start()
@@ -1717,6 +1750,7 @@ def serve(open_browser=False, page='/'):
         sender_thread.join(timeout=12)
         stock_thread.join(timeout=12)
         counter_thread.join(timeout=6)
+        insight_thread.join(timeout=7)
 
 
 if __name__ == '__main__':
