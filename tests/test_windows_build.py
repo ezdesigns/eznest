@@ -146,6 +146,10 @@ class WindowsBuildGuardTests(unittest.TestCase):
         self.assertIn('github-hosted', upgrade)
         self.assertIn('1.0.0-rc.11', upgrade)
         self.assertIn('3e52a84b169eec5b7548bc4a749313966f3e5d0eb090feefe3494e992fc8eaba', upgrade)
+        self.assertIn('1.0.0-rc.12', upgrade)
+        self.assertIn('f070127a07fd5201ac8cbccdb8c31a3e4377214b64deb53461f1e2b6f3563562', upgrade)
+        self.assertIn('preview: [rc.11, rc.12]', workflow)
+        self.assertIn("-Preview '${{ matrix.preview }}'", workflow)
         self.assertIn('tests/test_upgrade_from_published.ps1', workflow)
         self.assertNotIn('secrets.', workflow.split('published-upgrade:', 1)[1])
 

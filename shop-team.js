@@ -95,6 +95,7 @@ window.EZNShop = (() => {
     const actions = node('div', '', content); actions.className = 'tour-actions';
     button('Continue', endTour, actions, true).id = 'tour-next';
     node('p', 'If enabled, the public counter receives only your nest total and a random ID. Turn sharing off in Settings.', content).className = 'team-counter-note';
+    if (session.localPC) node('p', 'Help improve eznest or share shop capabilities in Settings → Jeez Labs. Both are off until you choose.', content).className = 'team-counter-note';
     const pitch = node('section', '', content); pitch.className = 'tour-output-pitch';
     node('h3', 'Need a print partner? Want more jobs?', pitch);
     node('p', 'Join the OUTPUT waitlist to find help with overflow jobs or get paid to print for other shops.', pitch);

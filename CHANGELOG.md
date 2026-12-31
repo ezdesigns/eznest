@@ -1,13 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.13 (candidate)
+
+- Host Settings includes separate Jeez Labs controls for diagnostic counts and shop capabilities. Both start off. Sending remains disabled in standard installations pending service verification. See [data fields and controls](docs/jeez-insights.md).
+- The public nest counter and OUTPUT waitlist remain independent.
+
+## 1.0.0-rc.12
 
 - Shop update notices stay off until Settings is saved on. A notice requires a manifest signed with the pinned key. Release automation leaves a draft until that file is attached. Hosts already on rc.11 keep the previous behavior until they install this fix.
 
 - Try the sample PDF in the README. Feedback can be saved locally and emailed to eznestby@ezdesignstx.com. Opening the GitHub issue chooser no longer puts report contents or results in a URL.
 - Windows setup explains that the optional community count is separate from OUTPUT account linking.
 
-## 1.0.0-rc.12 (candidate)
+### Additional rc.12 changes
 
 - Show a small completed-nest counter beneath the workspace, shared by designers using the same host. Count successful new layouts once; improvements, reloads and repeated saves do not add counts. Tracking starts with this version, without estimating older work.
 - Keep the count and random installation identity in the shop data folder so updates and rollbacks preserve them alongside jobs, inventory and designer sign-ins. Installer acceptance now checks this explicitly.

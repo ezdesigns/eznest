@@ -7,6 +7,11 @@ On a new Windows installation, "Share our completed-nest total" starts checked. 
 
 When enabled, eznest sends only a cumulative completed-nest total, a random installation ID and the report format version to https://output.jeezlabs.io/api/community/eznest. The public website displays an aggregate total. The service's ordinary network logs may include your IP address. Artwork, filenames, customer information, stock and job details are not included. Disabling reporting stops future reports; it does not remove totals already shared. Re-enabling shares the current cumulative total.
 
+JEEZ LABS PREVIEW (OPTIONAL)
+The shop host can review two independent choices in Settings > Jeez Labs. Both start off. Reporting is paused on standard installations. If this pilot is enabled, diagnostics sends daily operation counts, import timing ranges, app version and operating system family. Capabilities sends only selected material categories, roll width range, equipment category, team size range and interest in sending or receiving work.
+
+Each report type uses its own random ID. Reports go to https://output.jeezlabs.io/api/community/insights. The service may see your IP address. Neither report includes artwork, filenames, customer details, stock balances or prices. Turning off a choice clears its pending local reports and stops future sends. A report in progress may finish. Previously submitted data remains on the service. Joining the waitlist is separate.
+
 OTHER CONNECTIONS
 If you choose to offer work capacity on the OUTPUT waitlist, you can review up to three materials, their printable widths, approximate free lengths and an optional team size range. Opening that preview can leave these values in browser history. OUTPUT saves them only if you include them when submitting the form. This does not link an account or start ongoing stock updates.
 
